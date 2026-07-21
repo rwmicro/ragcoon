@@ -73,10 +73,6 @@ export function EmbeddingModelSelector({
   const [isAutoDetecting, setIsAutoDetecting] = useState(false)
   const [autoDetectError, setAutoDetectError] = useState<string | null>(null)
 
-  // Load models from backend
-  useEffect(() => {
-    loadModels()
-  }, [])
 
   const loadModels = async (checkAvailability = false, bustCache = false) => {
     setIsLoading(true)
@@ -84,7 +80,7 @@ export function EmbeddingModelSelector({
       // Add cache busting timestamp if requested (for refresh)
       const cacheBuster = bustCache ? `&_t=${Date.now()}` : ''
       const response = await fetch(
-        `${process.env.NEXT_PUBLIC_RAG_API_URL || "http://localhost:8001"}/models?model_type=embedding&check_availability=${checkAvailability}${cacheBuster}`,
+        `/api/rag/models?model_type=embedding&check_availability=${checkAvailability}${cacheBuster}`,
         {
           // Disable cache for refresh
           cache: bustCache ? 'no-cache' : 'default'
@@ -105,6 +101,11 @@ export function EmbeddingModelSelector({
       setIsLoading(false)
     }
   }
+
+  // Load models from backend
+  useEffect(() => {
+    loadModels()
+  }, [])
 
   // Filter models based on search and type
   const filteredModels = models.filter((model) => {
@@ -559,7 +560,7 @@ export function EmbeddingModelSelector({
             <div className="p-3 rounded-lg bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800">
               <CheckCircle className="size-4 text-blue-600 dark:text-blue-400 inline mr-2" />
               <p className="text-xs text-blue-800 dark:text-blue-300 inline">
-                Click "Auto-Detect" to automatically fetch model parameters from Hugging Face.
+                Click &ldquo;Auto-Detect&rdquo; to automatically fetch model parameters from Hugging Face.
                 The model will be downloaded on first use.
               </p>
             </div>

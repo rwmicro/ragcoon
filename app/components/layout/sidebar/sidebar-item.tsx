@@ -20,15 +20,18 @@ export function SidebarItem({ chat, currentChatId }: SidebarItemProps) {
   const [editTitle, setEditTitle] = useState(chat.title || "")
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
-  const lastChatTitleRef = useRef(chat.title)
+  const [lastChatTitle, setLastChatTitle] = useState(chat.title)
   const rafIdRef = useRef<number | null>(null)
   const { updateTitle } = useChats()
   const isMobile = useBreakpoint(768)
   const containerRef = useRef<HTMLDivElement | null>(null)
   const { state } = useSidebar()
 
-  if (!isEditing && lastChatTitleRef.current !== chat.title) {
-    lastChatTitleRef.current = chat.title
+  // Adjusting state during render is the pattern React documents for "reset
+  // state when a prop changes"; the previous value is held in state rather
+  // than a ref so the compiler can track it.
+  if (!isEditing && lastChatTitle !== chat.title) {
+    setLastChatTitle(chat.title)
     setEditTitle(chat.title || "")
   }
 

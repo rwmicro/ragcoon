@@ -321,7 +321,6 @@ export function CommandHistory({
   const { chatId } = useChatSession()
   const router = useRouter()
   const { preferences } = useUserPreferences()
-  const hasPrefetchedRef = useRef(false)
 
   const [searchQuery, setSearchQuery] = useState("")
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -369,13 +368,17 @@ export function CommandHistory({
     }
   }, [searchQuery])
 
-  if (isHistory && !hasPrefetchedRef.current) {
-    const recentChats = chatHistory.slice(0, 10)
-    recentChats.forEach((chat) => {
+  // Prefetching is a side effect and belongs in an effect, not in render
+  // behind a ref guard. Keying on `isHistory` gives the same "once per open"
+  // behaviour; router.prefetch is idempotent, so refreshing the list while the
+  // dialog is open is harmless.
+  useEffect(() => {
+    if (!isHistory) return
+
+    chatHistory.slice(0, 10).forEach((chat) => {
       router.prefetch(`/c/${chat.id}`)
     })
-    hasPrefetchedRef.current = true
-  }
+  }, [isHistory, chatHistory, router])
 
   const handleOpenChange = (open: boolean) => {
     setIsOpen(open)
@@ -386,7 +389,6 @@ export function CommandHistory({
       setEditingId(null)
       setEditTitle("")
       setDeletingId(null)
-      hasPrefetchedRef.current = false
     }
   }
 

@@ -130,7 +130,7 @@ export async function addMessage(
   message: MessageAISDK
 ): Promise<void> {
   // Remove parts field before storing to avoid AI SDK validation issues
-  const { parts, ...messageWithoutParts } = message as any
+  const { parts, ...messageWithoutParts } = message
   const cleanMessage = messageWithoutParts as MessageAISDK
 
   await insertMessageToDb(chatId, cleanMessage)
@@ -146,7 +146,7 @@ export async function setMessages(
 ): Promise<void> {
   // Remove parts field from all messages before storing
   const cleanMessages = messages.map((msg) => {
-    const { parts, ...messageWithoutParts } = msg as any
+    const { parts, ...messageWithoutParts } = msg
     return messageWithoutParts as MessageAISDK
   })
 

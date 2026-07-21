@@ -83,7 +83,7 @@ export async function getMCPTools(): Promise<Record<string, unknown>> {
   // Close all clients after collecting their tools
   await Promise.all(
     clients.map(client =>
-      (client as any).close?.().catch((err: unknown) =>
+      (client as { close?: () => Promise<void> }).close?.().catch((err: unknown) =>
         logger.warn({ err }, "[MCP] error closing client")
       )
     )

@@ -25,6 +25,7 @@ import {
   WarningCircle,
 } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
+import type { Icon } from "@phosphor-icons/react"
 
 interface EnvConfig {
   [category: string]: {
@@ -32,7 +33,7 @@ interface EnvConfig {
   }
 }
 
-const categoryIcons: Record<string, any> = {
+const categoryIcons: Record<string, Icon> = {
   server: HardDrives,
   paths: Database,
   vector_store: Database,
@@ -70,10 +71,9 @@ export function EnvConfigPanel() {
   const [isSaving, setIsSaving] = useState(false)
   const [hasChanges, setHasChanges] = useState(false)
   const [backendStatus, setBackendStatus] = useState<"checking" | "available" | "unavailable">("checking")
-
-  useEffect(() => {
-    loadConfig()
-  }, [])
+  // Resolved server-side and reported by the proxy on failure: the browser
+  // talks to /api/rag and never learns the real backend address on its own.
+  const [backendUrl, setBackendUrl] = useState<string | undefined>()
 
   useEffect(() => {
     // Check if there are changes
@@ -85,11 +85,15 @@ export function EnvConfigPanel() {
     setIsLoading(true)
     setBackendStatus("checking")
     try {
-      const response = await fetch(
-        `${process.env.NEXT_PUBLIC_RAG_API_URL || "http://localhost:8001"}/config/env`
-      )
+      const response = await fetch("/api/rag/config/env")
 
-      if (!response.ok) throw new Error("Failed to load configuration")
+      if (!response.ok) {
+        // A 502 from the proxy reports the server-resolved backend address,
+        // which the browser has no other way of learning.
+        const body = await response.json().catch(() => null)
+        setBackendUrl(body?.backendUrl)
+        throw new Error("Failed to load configuration")
+      }
 
       const data = await response.json()
       setConfig(data.config)
@@ -102,11 +106,16 @@ export function EnvConfigPanel() {
     }
   }
 
+  // Declared after loadConfig so the compiler can follow the call.
+  useEffect(() => {
+    loadConfig()
+  }, [])
+
   const handleSave = async () => {
     setIsSaving(true)
     try {
       const response = await fetch(
-        `${process.env.NEXT_PUBLIC_RAG_API_URL || "http://localhost:8001"}/config/env`,
+        "/api/rag/config/env",
         {
           method: "POST",
           headers: {
@@ -162,10 +171,20 @@ export function EnvConfigPanel() {
           <div>
             <p className="text-foreground text-lg font-medium">Backend unavailable</p>
             <p className="text-muted-foreground mt-1 text-sm">
-              The RAG backend could not be reached on{" "}
+              The RAG backend could not be reached
+              {backendUrl ? (
+                <>
+                  {" "}on{" "}
+                  <code className="bg-muted rounded px-1 py-0.5 font-mono text-xs">
+                    {backendUrl}
+                  </code>
+                </>
+              ) : null}
+              . Check that it is running and that{" "}
               <code className="bg-muted rounded px-1 py-0.5 font-mono text-xs">
-                {process.env.NEXT_PUBLIC_RAG_API_URL || "http://localhost:8001"}
-              </code>
+                RAG_API_URL
+              </code>{" "}
+              points to it.
             </p>
           </div>
           <button

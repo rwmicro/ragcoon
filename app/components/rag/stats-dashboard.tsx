@@ -18,6 +18,7 @@ import {
 import { toast } from "sonner"
 
 import { getRAGStats, getQueryLogs, RAGStats, RAGQueryLog } from "@/lib/api/rag"
+import type { Icon } from "@phosphor-icons/react"
 
 interface QueryLog {
   timestamp: number
@@ -28,7 +29,9 @@ interface QueryLog {
   topK: number
 }
 
-interface StatsData {
+// Extends RAGStats because loadStats spreads the corpus stats into the same
+// object; without that the corpus fields had to be read through `as any`.
+interface StatsData extends RAGStats {
   totalQueries: number
   queriesToday: number
   queriesThisWeek: number
@@ -42,6 +45,152 @@ interface StatsData {
 
 interface StatsDashboardProps {
   className?: string
+}
+
+// Defined at module scope: components created during render get a fresh
+// identity every pass, which remounts their subtree and makes the React
+// Compiler bail out of memoizing this file. None of these close over the
+// parent's state, so hoisting is a straight move.
+const StatCard = ({
+  icon: Icon,
+  label,
+  value,
+  subtitle,
+  trend,
+  variant = "default",
+}: {
+  icon: Icon
+  label: string
+  value: string | number
+  subtitle?: string
+  trend?: "up" | "down" | "neutral"
+  variant?: "default" | "success" | "warning" | "danger"
+}) => {
+  const variantColors = {
+    default: "bg-muted/30 border-border",
+    success: "bg-green-50 dark:bg-green-950/30 border-green-200 dark:border-green-800",
+    warning: "bg-yellow-50 dark:bg-yellow-950/30 border-yellow-200 dark:border-yellow-800",
+    danger: "bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-800",
+  }
+
+  return (
+    <div className={cn("p-4 rounded-lg border", variantColors[variant])}>
+      <div className="flex items-center justify-between mb-2">
+        <Icon className="size-5 text-muted-foreground" weight="duotone" />
+        {trend && (
+          <TrendUp
+            className={cn(
+              "size-4",
+              trend === "up" && "text-green-500",
+              trend === "down" && "text-red-500 rotate-180",
+              trend === "neutral" && "text-muted-foreground"
+            )}
+          />
+        )}
+      </div>
+      <div className="space-y-1">
+        <p className="text-2xl font-bold tabular-nums">{value}</p>
+        <p className="text-xs font-medium text-muted-foreground">{label}</p>
+        {subtitle && (
+          <p className="text-[10px] text-muted-foreground">{subtitle}</p>
+        )}
+      </div>
+    </div>
+  )
+}
+
+const SimpleBarChart = ({
+  data,
+  maxValue,
+}: {
+  data: Array<{ label: string; value: number }>
+  maxValue: number
+}) => (
+  <div className="space-y-2">
+    {data.map((item, i) => (
+      <div key={i} className="space-y-1">
+        <div className="flex justify-between text-xs">
+          <span className="text-muted-foreground">{item.label}</span>
+          <span className="font-medium tabular-nums">{item.value}</span>
+        </div>
+        <div className="h-2 bg-muted rounded-full overflow-hidden">
+          <div
+            className="h-full bg-primary rounded-full transition-all duration-500"
+            style={{ width: `${(item.value / maxValue) * 100}%` }}
+          />
+        </div>
+      </div>
+    ))}
+  </div>
+)
+
+const SimpleLineChart = ({
+  data,
+}: {
+  data: Array<{ date: string; count: number }>
+}) => {
+  const maxCount = Math.max(...data.map(d => d.count))
+  const points = data.map((d, i) => {
+    const x = (i / (data.length - 1)) * 100
+    const y = 100 - (d.count / maxCount) * 80 // Leave 20% padding
+    return `${x},${y}`
+  }).join(" ")
+
+  return (
+    <div className="relative h-32 w-full">
+      <svg
+        viewBox="0 0 100 100"
+        className="w-full h-full"
+        preserveAspectRatio="none"
+      >
+        {/* Grid lines */}
+        <line x1="0" y1="20" x2="100" y2="20" stroke="currentColor" strokeWidth="0.2" opacity="0.2" />
+        <line x1="0" y1="50" x2="100" y2="50" stroke="currentColor" strokeWidth="0.2" opacity="0.2" />
+        <line x1="0" y1="80" x2="100" y2="80" stroke="currentColor" strokeWidth="0.2" opacity="0.2" />
+
+        {/* Line */}
+        <polyline
+          points={points}
+          fill="none"
+          stroke="hsl(var(--primary))"
+          strokeWidth="2"
+          vectorEffect="non-scaling-stroke"
+        />
+
+        {/* Area fill */}
+        <polygon
+          points={`0,100 ${points} 100,100`}
+          fill="hsl(var(--primary))"
+          opacity="0.1"
+        />
+
+        {/* Points */}
+        {data.map((d, i) => {
+          const x = (i / (data.length - 1)) * 100
+          const y = 100 - (d.count / maxCount) * 80
+          return (
+            <circle
+              key={i}
+              cx={x}
+              cy={y}
+              r="2"
+              fill="hsl(var(--primary))"
+              vectorEffect="non-scaling-stroke"
+            />
+          )
+        })}
+      </svg>
+
+      {/* X-axis labels */}
+      <div className="flex justify-between mt-2">
+        {data.map((d, i) => (
+          <span key={i} className="text-[10px] text-muted-foreground">
+            {d.date}
+          </span>
+        ))}
+      </div>
+    </div>
+  )
 }
 
 export function StatsDashboard({ className }: StatsDashboardProps) {
@@ -147,7 +296,7 @@ export function StatsDashboard({ className }: StatsDashboardProps) {
         queriesOverTime,
         scoreDistribution,
         // Add corpus stats
-        ...corpusStats as any,
+        ...corpusStats,
       })
     } catch (error) {
       console.error("Failed to load stats:", error)
@@ -161,147 +310,6 @@ export function StatsDashboard({ className }: StatsDashboardProps) {
     loadStats()
   }, [])
 
-  const StatCard = ({
-    icon: Icon,
-    label,
-    value,
-    subtitle,
-    trend,
-    variant = "default",
-  }: {
-    icon: any
-    label: string
-    value: string | number
-    subtitle?: string
-    trend?: "up" | "down" | "neutral"
-    variant?: "default" | "success" | "warning" | "danger"
-  }) => {
-    const variantColors = {
-      default: "bg-muted/30 border-border",
-      success: "bg-green-50 dark:bg-green-950/30 border-green-200 dark:border-green-800",
-      warning: "bg-yellow-50 dark:bg-yellow-950/30 border-yellow-200 dark:border-yellow-800",
-      danger: "bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-800",
-    }
-
-    return (
-      <div className={cn("p-4 rounded-lg border", variantColors[variant])}>
-        <div className="flex items-center justify-between mb-2">
-          <Icon className="size-5 text-muted-foreground" weight="duotone" />
-          {trend && (
-            <TrendUp
-              className={cn(
-                "size-4",
-                trend === "up" && "text-green-500",
-                trend === "down" && "text-red-500 rotate-180",
-                trend === "neutral" && "text-muted-foreground"
-              )}
-            />
-          )}
-        </div>
-        <div className="space-y-1">
-          <p className="text-2xl font-bold tabular-nums">{value}</p>
-          <p className="text-xs font-medium text-muted-foreground">{label}</p>
-          {subtitle && (
-            <p className="text-[10px] text-muted-foreground">{subtitle}</p>
-          )}
-        </div>
-      </div>
-    )
-  }
-
-  const SimpleBarChart = ({
-    data,
-    maxValue,
-  }: {
-    data: Array<{ label: string; value: number }>
-    maxValue: number
-  }) => (
-    <div className="space-y-2">
-      {data.map((item, i) => (
-        <div key={i} className="space-y-1">
-          <div className="flex justify-between text-xs">
-            <span className="text-muted-foreground">{item.label}</span>
-            <span className="font-medium tabular-nums">{item.value}</span>
-          </div>
-          <div className="h-2 bg-muted rounded-full overflow-hidden">
-            <div
-              className="h-full bg-primary rounded-full transition-all duration-500"
-              style={{ width: `${(item.value / maxValue) * 100}%` }}
-            />
-          </div>
-        </div>
-      ))}
-    </div>
-  )
-
-  const SimpleLineChart = ({
-    data,
-  }: {
-    data: Array<{ date: string; count: number }>
-  }) => {
-    const maxCount = Math.max(...data.map(d => d.count))
-    const points = data.map((d, i) => {
-      const x = (i / (data.length - 1)) * 100
-      const y = 100 - (d.count / maxCount) * 80 // Leave 20% padding
-      return `${x},${y}`
-    }).join(" ")
-
-    return (
-      <div className="relative h-32 w-full">
-        <svg
-          viewBox="0 0 100 100"
-          className="w-full h-full"
-          preserveAspectRatio="none"
-        >
-          {/* Grid lines */}
-          <line x1="0" y1="20" x2="100" y2="20" stroke="currentColor" strokeWidth="0.2" opacity="0.2" />
-          <line x1="0" y1="50" x2="100" y2="50" stroke="currentColor" strokeWidth="0.2" opacity="0.2" />
-          <line x1="0" y1="80" x2="100" y2="80" stroke="currentColor" strokeWidth="0.2" opacity="0.2" />
-
-          {/* Line */}
-          <polyline
-            points={points}
-            fill="none"
-            stroke="hsl(var(--primary))"
-            strokeWidth="2"
-            vectorEffect="non-scaling-stroke"
-          />
-
-          {/* Area fill */}
-          <polygon
-            points={`0,100 ${points} 100,100`}
-            fill="hsl(var(--primary))"
-            opacity="0.1"
-          />
-
-          {/* Points */}
-          {data.map((d, i) => {
-            const x = (i / (data.length - 1)) * 100
-            const y = 100 - (d.count / maxCount) * 80
-            return (
-              <circle
-                key={i}
-                cx={x}
-                cy={y}
-                r="2"
-                fill="hsl(var(--primary))"
-                vectorEffect="non-scaling-stroke"
-              />
-            )
-          })}
-        </svg>
-
-        {/* X-axis labels */}
-        <div className="flex justify-between mt-2">
-          {data.map((d, i) => (
-            <span key={i} className="text-[10px] text-muted-foreground">
-              {d.date}
-            </span>
-          ))}
-        </div>
-      </div>
-    )
-  }
 
   if (isLoading || !stats) {
     return (
@@ -333,28 +341,28 @@ export function StatsDashboard({ className }: StatsDashboardProps) {
         <StatCard
           icon={Database}
           label="Total Files"
-          value={(stats as any).total_files || 0}
+          value={stats.total_files || 0}
           subtitle="Indexed documents"
           trend="neutral"
         />
         <StatCard
           icon={File}
           label="Total Chunks"
-          value={(stats as any).total_chunks || 0}
+          value={stats.total_chunks || 0}
           subtitle="Vector embeddings"
           variant="default"
         />
         <StatCard
           icon={Clock}
           label="Vector Store"
-          value={(stats as any).vector_store_type || "ChromaDB"}
+          value={stats.vector_store_type || "ChromaDB"}
           subtitle="Storage backend"
           trend="neutral"
         />
         <StatCard
           icon={CheckCircle}
           label="Embedding Model"
-          value={(stats as any).embedding_model || "Unknown"}
+          value={stats.embedding_model || "Unknown"}
           subtitle="Current model"
           variant="success"
         />

@@ -50,7 +50,7 @@ export function TextMorph({
     mass: 0.3,
   }
 
-  const Comp = Component as any
+  const Comp = Component as React.ElementType
 
   return (
     <Comp className={cn(className)} aria-label={children} style={style}>

@@ -25,7 +25,10 @@ function Card({ className, hoverable = false, ...props }: CardProps) {
             "0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05)",
         }}
         transition={{ duration: 0.2, ease: "easeOut" }}
-        {...(props as any)}
+        // motion.div and a plain div disagree on the animation-related event
+        // handlers (onDrag, onAnimationStart, ...), so the div props are
+        // narrowed to the ones motion accepts rather than cast to any.
+        {...(props as React.ComponentProps<typeof motion.div>)}
       />
     )
   }

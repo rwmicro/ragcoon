@@ -11,9 +11,15 @@ import type { UserProfile } from "@/lib/user/types"
 import type { Message } from "@ai-sdk/react"
 import { useChat } from "@ai-sdk/react"
 import { useRouter, useSearchParams } from "next/navigation"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { activeBlobUrls } from "./use-file-upload"
 import { useRAG } from "@/hooks/useRAG"
+import {
+  mergeRagSettings,
+  normalizeChatErrorMessage,
+  setBounded,
+  stripAttachments,
+} from "./chat-core-utils"
 
 type UseChatCoreProps = {
   initialMessages: Message[]
@@ -68,33 +74,10 @@ export function useChatCore({
   const { activeCollectionId, settings: ragSettings } = useRAG()
 
   // Merge AI settings with RAG settings for multilingual and advanced features
-  const mergedRagSettings = useMemo(() => ({
-    ...ragSettings,
-    // Override with AI settings for advanced features
-    use_graph_rag: aiSettings.enableGraphRAG,
-    graph_expansion_depth: aiSettings.graphExpansionDepth,
-    graph_alpha: aiSettings.graphAlpha,
-    use_hyde: aiSettings.enableHyDE,
-    hyde_fusion: aiSettings.hydeFusion,
-    num_hypothetical_docs: aiSettings.numHypotheticalDocs,
-    use_multi_query: aiSettings.enableMultiQuery,
-    num_query_variations: aiSettings.numQueryVariations,
-    // Multilingual settings from AI settings
-    enable_multilingual: aiSettings.enableMultilingual,
-    query_language: aiSettings.queryLanguage,
-    use_multilingual_embeddings: aiSettings.useMultilingualEmbeddings,
-    use_multilingual_bm25: aiSettings.useMultilingualBM25,
-    use_multilingual_hyde: aiSettings.useMultilingualHyDE,
-    use_multilingual_classifier: aiSettings.useMultilingualClassifier,
-    detect_language: aiSettings.detectLanguage,
-    // Advanced retrieval settings from AI settings
-    enable_multi_hop: aiSettings.enableMultiHop,
-    max_hops: aiSettings.maxHops,
-    enable_contrastive: aiSettings.enableContrastive,
-    enable_mmr: aiSettings.enableMMR,
-    mmr_lambda: aiSettings.mmrLambda,
-    enable_adaptive_alpha: aiSettings.enableAdaptiveAlpha,
-  }), [ragSettings, aiSettings])
+  const mergedRagSettings = useMemo(
+    () => mergeRagSettings(ragSettings, aiSettings),
+    [ragSettings, aiSettings]
+  )
 
   // State management
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -121,8 +104,14 @@ export function useChatCore({
   const ragAbortControllerRef = useRef<AbortController | null>(null)
   const messagesRef = useRef<Message[]>([])
 
-  // Stable ID for useChat hook - prevents re-initialization when chatId changes during new chat creation
-  const stableUseChatId = useRef(chatId || `temp-${Date.now()}`)
+  // Stable ID for useChat - prevents re-initialization when chatId changes
+  // during new chat creation. Deliberately a ref, not state: updating it must
+  // NOT re-render, otherwise useChat would remount mid-submission, which is
+  // the whole thing this guards against.
+  // useId rather than Date.now() so the initial value is pure and matches
+  // between server and client render.
+  const fallbackChatId = useId()
+  const stableUseChatId = useRef(chatId || `temp-${fallbackChatId}`)
 
   // Update stable ID when chatId changes, but only when NOT submitting
   // This prevents the hook from reinitializing mid-submission
@@ -142,37 +131,35 @@ export function useChatCore({
   // but still display them in the UI
   // Limit to 100 messages to prevent memory leaks
   const MAX_ATTACHMENTS_MAP_SIZE = 100
-  const attachmentsMapRef = useRef<Map<string, any>>(new Map())
+  const attachmentsMapRef = useRef<Map<string, Attachment[]>>(new Map())
 
-  // Helper to add attachment while maintaining size limit
-  const addAttachmentToMap = useCallback((messageId: string, attachments: any) => {
-    // If map is at capacity, remove oldest entry
-    if (attachmentsMapRef.current.size >= MAX_ATTACHMENTS_MAP_SIZE) {
-      const firstKey = attachmentsMapRef.current.keys().next().value
-      if (firstKey) {
-        attachmentsMapRef.current.delete(firstKey)
-      }
-    }
-    attachmentsMapRef.current.set(messageId, attachments)
-  }, [])
+  const addAttachmentToMap = useCallback(
+    (messageId: string, attachments: Attachment[]) => {
+      setBounded(
+        attachmentsMapRef.current,
+        messageId,
+        attachments,
+        MAX_ATTACHMENTS_MAP_SIZE
+      )
+    },
+    []
+  )
 
   // Update attachments map when initialMessages change
   useEffect(() => {
     initialMessages.forEach(msg => {
-      if ((msg as any).experimental_attachments) {
-        addAttachmentToMap(msg.id, (msg as any).experimental_attachments)
+      if (msg.experimental_attachments) {
+        addAttachmentToMap(msg.id, msg.experimental_attachments as Attachment[])
       }
     })
   }, [initialMessages, addAttachmentToMap])
 
   // Clean initialMessages BEFORE passing to useChat
   // Remove experimental_attachments to prevent AI SDK from converting them to tool_result parts
-  const cleanedInitialMessages = useMemo(() => {
-    return initialMessages.map(msg => {
-      const { experimental_attachments, ...msgWithoutAttachments } = msg as any
-      return msgWithoutAttachments
-    })
-  }, [initialMessages])
+  const cleanedInitialMessages = useMemo(
+    () => stripAttachments(initialMessages),
+    [initialMessages]
+  )
 
   // Search params handling
   const searchParams = useSearchParams()
@@ -183,11 +170,7 @@ export function useChatCore({
     console.error("[useChat handleError] Chat error:", error)
     console.error("[useChat handleError] Error message:", error.message)
     console.error("[useChat handleError] Error stack:", error.stack)
-    let errorMsg = error.message || "Something went wrong."
-
-    if (errorMsg === "An error occurred" || errorMsg === "fetch failed") {
-      errorMsg = "Something went wrong. Please try again."
-    }
+    const errorMsg = normalizeChatErrorMessage(error)
 
     // CRITICAL: Reset submitting state on error to unblock the UI
     // This ensures that even if handleFinish is never called, the user can try again
@@ -204,8 +187,11 @@ export function useChatCore({
   // Handle finish callback
   const handleFinish = useCallback(async (message: Message) => {
     // Store attachments in our map before they're stripped from useChat state
-    if ((message as any).experimental_attachments) {
-      addAttachmentToMap(message.id, (message as any).experimental_attachments)
+    if (message.experimental_attachments) {
+      addAttachmentToMap(
+        message.id,
+        message.experimental_attachments as Attachment[]
+      )
     }
 
     // For RAG models, the message is already stored by the API during streaming
@@ -226,6 +212,10 @@ export function useChatCore({
   // Initialize useChat with static body - we'll override it in individual calls
   // IMPORTANT: id is used to distinguish between different chat sessions
   // Use stable ID to prevent re-initialization when chatId changes during new chat creation
+  /* eslint-disable react-hooks/refs -- Reading stableUseChatId.current here
+     is deliberate: see its declaration. Deferring the id change until the
+     next natural render is exactly what keeps useChat from remounting
+     mid-submission, which making it reactive state would break. */
   const {
     messages,
     input,
@@ -252,6 +242,7 @@ export function useChatCore({
       }
     },
   })
+  /* eslint-enable react-hooks/refs */
 
   // Update messagesRef whenever messages change
   useEffect(() => {
@@ -297,9 +288,9 @@ export function useChatCore({
     if (initialMessages.length > messages.length) {
       // Double-check attachments are in the map (defensive)
       initialMessages.forEach(msg => {
-        if ((msg as any).experimental_attachments && !attachmentsMapRef.current.has(msg.id)) {
+        if (msg.experimental_attachments && !attachmentsMapRef.current.has(msg.id)) {
           console.warn('[useChat Sync] Attachment missing from map, storing now:', msg.id)
-          addAttachmentToMap(msg.id, (msg as any).experimental_attachments)
+          addAttachmentToMap(msg.id, msg.experimental_attachments as Attachment[])
         }
       })
 
@@ -780,7 +771,15 @@ export function useChatCore({
     [setInput, setDraftValue]
   )
 
-  // Merge messages with their stored attachments for display
+  // Merge messages with their stored attachments for display.
+  //
+  // Known soundness caveat: this reads a ref inside a memo keyed on `messages`,
+  // so a write to the map that is NOT accompanied by a change to `messages`
+  // would not be picked up until the next render. Every current writer (the
+  // initialMessages effect, handleFinish, the chatId effect) does change
+  // `messages`, so this holds in practice — but making the map reactive would
+  // be the real fix if a writer is ever added that does not.
+  /* eslint-disable react-hooks/refs -- see the caveat above */
   const messagesWithAttachments = useMemo(() => {
     return messages.map(msg => {
       const attachments = attachmentsMapRef.current.get(msg.id)
@@ -793,6 +792,7 @@ export function useChatCore({
       return msg
     })
   }, [messages])
+  /* eslint-enable react-hooks/refs */
 
   return {
     // Chat state

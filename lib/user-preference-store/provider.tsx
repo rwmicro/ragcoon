@@ -1,22 +1,15 @@
 "use client"
 
 import { createContext, useContext, useState, useEffect } from "react"
+import { defaultPreferences } from "./utils"
+import type {
+  LayoutType,
+  NavigationPosition,
+  UserPreferences,
+} from "./utils"
 
-// Simple stub types for preferences
-export type LayoutType = "sidebar" | "fullscreen"
-export type NavigationPosition = "sidebar" | "header"
-
-export type UserPreferences = {
-  layout: LayoutType
-  navigationPosition: NavigationPosition
-  showConversationPreviews: boolean
-  enableFileUploads: boolean
-  enableSearchShortcut: boolean
-  promptSuggestions: boolean
-  showToolInvocations: boolean
-  enableTTS: boolean
-  enableSTT: boolean
-}
+// Re-exported for the many components that import these from the provider.
+export type { LayoutType, NavigationPosition, UserPreferences }
 
 type UserPreferencesContextType = {
   preferences: UserPreferences
@@ -34,19 +27,6 @@ type UserPreferencesContextType = {
 }
 
 const UserPreferencesContext = createContext<UserPreferencesContextType | undefined>(undefined)
-
-// Default preferences
-const defaultPreferences: UserPreferences = {
-  layout: "sidebar",
-  navigationPosition: "sidebar",
-  showConversationPreviews: false,
-  enableFileUploads: true,
-  enableSearchShortcut: true,
-  promptSuggestions: true,
-  showToolInvocations: true,
-  enableTTS: false,
-  enableSTT: false,
-}
 
 // LocalStorage key
 const PREFERENCES_STORAGE_KEY = "user-preferences"

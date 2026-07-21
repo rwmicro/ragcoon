@@ -41,7 +41,7 @@ export function DialogDeleteProject({
         <AlertDialogHeader>
           <AlertDialogTitle>Delete Project</AlertDialogTitle>
           <AlertDialogDescription>
-            Are you sure you want to delete "{project.name}"? This action cannot
+            Are you sure you want to delete &ldquo;{project.name}&rdquo;? This action cannot
             be undone.
           </AlertDialogDescription>
         </AlertDialogHeader>

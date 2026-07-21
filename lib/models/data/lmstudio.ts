@@ -1,4 +1,5 @@
 import { openproviders } from "@/lib/openproviders"
+import { getLMStudioBaseUrl } from "@/lib/server-config"
 import { ModelConfig } from "../types"
 
 interface LMStudioModelEntry {
@@ -18,7 +19,7 @@ const getLMStudioBaseURL = (): string => {
     return "http://localhost:1234"
   }
   return (
-    process.env.LMSTUDIO_BASE_URL?.replace(/\/+$/, "") || "http://0.0.0.0:1234"
+    getLMStudioBaseUrl()
   )
 }
 

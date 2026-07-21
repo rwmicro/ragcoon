@@ -102,8 +102,7 @@ function useRagDashboardState() {
 
   const fetchExtendedSettings = async () => {
     try {
-      const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8001"
-      const response = await fetch(`${API_BASE_URL}/config/env`)
+            const response = await fetch("/api/rag/config/env")
       if (!response.ok) return
 
       const data = await response.json()

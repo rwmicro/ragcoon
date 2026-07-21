@@ -106,7 +106,12 @@ export function CollectionsTab() {
                   multiple
                   onChange={handleFolderChange}
                   className="hidden"
-                  {...({ webkitdirectory: "", directory: "" } as any)}
+                  // Non-standard directory-picker attributes; React has no
+                  // typings for them, so they are attached as plain strings.
+                  {...({ webkitdirectory: "", directory: "" } as Record<
+                    string,
+                    string
+                  >)}
                 />
               </div>
 

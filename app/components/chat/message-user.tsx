@@ -54,6 +54,11 @@ export function MessageUser({
   const [editInput, setEditInput] = useState(children)
   const [isEditing, setIsEditing] = useState(false)
   const contentRef = useRef<HTMLDivElement>(null)
+  // Captured when entering edit mode so the textarea keeps the rendered
+  // message's width. Measured in the click handler rather than during render:
+  // by the time the editor renders, the element carrying contentRef is gone,
+  // so reading it then only worked by landing on a detached node.
+  const [editWidth, setEditWidth] = useState<number | undefined>(undefined)
 
   const handleEditCancel = () => {
     setIsEditing(false)
@@ -126,7 +131,7 @@ export function MessageUser({
         <div
           className="bg-accent relative flex min-w-[180px] flex-col gap-2 rounded-3xl px-5 py-2.5"
           style={{
-            width: contentRef.current?.offsetWidth,
+            width: editWidth,
           }}
         >
           <textarea
@@ -199,7 +204,12 @@ export function MessageUser({
           <button
             className="hover:bg-accent/60 text-muted-foreground hover:text-foreground flex size-7.5 items-center justify-center rounded-full bg-transparent transition"
             aria-label="Edit"
-            onClick={() => setIsEditing(!isEditing)}
+            onClick={() => {
+              if (!isEditing) {
+                setEditWidth(contentRef.current?.offsetWidth)
+              }
+              setIsEditing(!isEditing)
+            }}
             type="button"
           >
             <PencilSimple className="size-4" />

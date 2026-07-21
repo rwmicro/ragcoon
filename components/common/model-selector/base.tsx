@@ -191,13 +191,18 @@ export function ModelSelector({
     }
 
     try {
-      const response = await fetch(`/api/rag/collections?name=${encodeURIComponent(model.collectionName)}`, {
+      const response = await fetch(`/api/rag/collections/${encodeURIComponent(model.collectionName)}`, {
         method: 'DELETE',
       })
 
       if (!response.ok) {
-        const error = await response.json()
-        throw new Error(error.details || 'Failed to delete collection')
+        // Two possible shapes: the proxy's own failure payload ({ details })
+        // when the backend is unreachable, and FastAPI's ({ detail }) when the
+        // backend answers with an error.
+        const error = await response.json().catch(() => null)
+        throw new Error(
+          error?.details || error?.detail || 'Failed to delete collection'
+        )
       }
 
       toast.success(`Successfully deleted "${model.name}"`)

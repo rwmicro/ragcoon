@@ -1,8 +1,9 @@
 import { openproviders } from "@/lib/openproviders"
+import { getOllamaBaseUrl } from "@/lib/server-config"
 import { ModelConfig } from "../types"
 
 // Interface for Ollama API response
-interface OllamaModel {
+export interface OllamaModel {
   name: string
   model: string
   modified_at: string
@@ -18,7 +19,7 @@ interface OllamaModel {
   }
 }
 
-interface OllamaListResponse {
+export interface OllamaListResponse {
   models: OllamaModel[]
 }
 
@@ -31,7 +32,7 @@ const getOllamaBaseURL = (): string => {
 
   // Server-side: check environment variables
   return (
-    process.env.OLLAMA_BASE_URL?.replace(/\/+$/, "") || "http://localhost:11434"
+    getOllamaBaseUrl()
   )
 }
 
@@ -60,7 +61,7 @@ async function detectOllamaModels(): Promise<ModelConfig[]> {
       const modelName = model.name
 
       // Normalize the family name from Ollama or extract from name
-      let rawFamily = model.details.family || extractFamilyFromName(modelName)
+      const rawFamily = model.details.family || extractFamilyFromName(modelName)
       const family = normalizeFamilyName(rawFamily, modelName)
 
       const parameterSize =

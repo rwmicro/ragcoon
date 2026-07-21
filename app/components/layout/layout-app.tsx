@@ -3,16 +3,12 @@
 import { Header } from "@/app/components/layout/header"
 import { AppSidebar } from "@/app/components/layout/sidebar/app-sidebar"
 import { useUserPreferences } from "@/lib/user-preference-store/provider"
-import { useEffect, useState } from "react"
+import { useHydrated } from "@/app/hooks/use-hydrated"
 
 export function LayoutApp({ children }: { children: React.ReactNode }) {
   const { preferences } = useUserPreferences()
   const showSidebar = preferences.navigationPosition === "sidebar"
-  const [mounted, setMounted] = useState(false)
-
-  useEffect(() => {
-    setMounted(true)
-  }, [])
+  const mounted = useHydrated()
 
   // Prevent hydration mismatches by not rendering until mounted
   if (!mounted) {

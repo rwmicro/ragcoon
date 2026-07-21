@@ -7,6 +7,7 @@ import { ScrollButton } from "@/components/prompt-kit/scroll-button"
 import { Message as MessageType } from "@ai-sdk/react"
 import { memo, useRef } from "react"
 import { Message } from "./message"
+import type { JSONValue } from "ai"
 
 type ConversationProps = {
   messages: MessageType[]
@@ -17,7 +18,7 @@ type ConversationProps = {
   onQuote?: (text: string, messageId: string) => void
   currentModel?: string
   chatId?: string | null
-  streamData?: any[] // Custom data from AI SDK stream
+  streamData?: JSONValue[]
 }
 
 export const Conversation = memo(function Conversation({
@@ -86,7 +87,9 @@ export const Conversation = memo(function Conversation({
             const lastMessage = messages[messages.length - 1]
             const lastMessageHasReasoning =
               lastMessage?.role === "assistant" &&
-              lastMessage.parts?.some((p: any) => p.type === "reasoning" && p.reasoning)
+              lastMessage.parts?.some(
+                (p) => p.type === "reasoning" && p.reasoning
+              )
             const shouldShowLoader =
               status === "submitted" ||
               (status === "streaming" && (
