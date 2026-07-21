@@ -1,10 +1,12 @@
 import { NextRequest } from 'next/server'
 import { logger } from '@/lib/logger'
+import { getOllamaBaseUrl } from '@/lib/server-config'
+import type { OllamaListResponse } from '@/lib/models/data/ollama'
 
 // Get Ollama base URL from environment or use default
 const getOllamaBaseURL = () => {
   return (
-    process.env.OLLAMA_BASE_URL?.replace(/\/+$/, "") || "http://localhost:11434"
+    getOllamaBaseUrl()
   )
 }
 
@@ -23,8 +25,8 @@ export async function GET(request: NextRequest) {
       return Response.json({ models: [] }, { status: 200 })
     }
 
-    const data = await response.json()
-    const models = data.models?.map((model: any) => ({
+    const data = (await response.json()) as OllamaListResponse
+    const models = data.models?.map((model) => ({
       name: model.name,
       size: model.size,
       modified_at: model.modified_at,

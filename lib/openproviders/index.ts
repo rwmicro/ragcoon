@@ -1,5 +1,6 @@
 import { createOpenAI } from "@ai-sdk/openai"
 import type { LanguageModelV1 } from "@ai-sdk/provider"
+import { getLMStudioBaseUrl, getOllamaBaseUrl } from "@/lib/server-config"
 import { getProviderForModel } from "./provider-map"
 import type {
   LMStudioModel,
@@ -27,7 +28,7 @@ const getOllamaBaseURL = () => {
   }
 
   // Server-side: check environment variables
-  const baseUrl = process.env.OLLAMA_BASE_URL || "http://localhost:11434"
+  const baseUrl = getOllamaBaseUrl()
   return baseUrl.replace(/\/+$/, "") + "/v1"
 }
 
@@ -38,7 +39,7 @@ const getLMStudioBaseURL = () => {
     return "http://localhost:1234/v1"
   }
 
-  const baseUrl = process.env.LMSTUDIO_BASE_URL || "http://0.0.0.0:1234"
+  const baseUrl = getLMStudioBaseUrl()
   return baseUrl.replace(/\/+$/, "") + "/v1"
 }
 

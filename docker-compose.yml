@@ -6,27 +6,44 @@ services:
       # through /etc/resolv.conf on the host (required when the Docker bridge
       # cannot reach a LAN-bound DNS resolver like Pi-hole / unbound).
       network: host
+      # NEXT_PUBLIC_* is inlined into the browser bundle at build time, so it
+      # has to be set here — setting it under `environment:` below would have
+      # no effect. These URLs are resolved by the *user's browser*, so they
+      # point at the host, not at the Docker gateway. Override them when the
+      # backends are not on the same machine as the browser.
+      args:
+        NEXT_PUBLIC_RAG_API_URL: ${NEXT_PUBLIC_RAG_API_URL:-http://localhost:8001}
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8001}
+        NEXT_PUBLIC_VOICE_API_URL: ${NEXT_PUBLIC_VOICE_API_URL:-http://localhost:8002}
     ports:
       - "3000:3000"
     env_file:
       - .env
+    # Everything below is read at runtime by server-side code only. These are
+    # resolved from *inside* the container, hence host.docker.internal.
     environment:
       NODE_ENV: production
+      # RAG backend – defaults to the Docker host; override if the RAG API runs
+      # in its own container (e.g. RAG_API_URL=http://rag-api:8001).
+      RAG_API_URL: ${RAG_API_URL:-http://host.docker.internal:8001}
       # Ollama – defaults to the Docker host; override if running Ollama in its
       # own container or on a remote machine.
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       # LM Studio – same idea: reach the host's LM Studio server from the container.
       LMSTUDIO_BASE_URL: ${LMSTUDIO_BASE_URL:-http://host.docker.internal:1234}
-      # RAG backend – defaults to the Docker host; override if the RAG API runs
-      # in its own container (e.g. NEXT_PUBLIC_RAG_API_URL=http://rag-api:8001).
-      NEXT_PUBLIC_RAG_API_URL: ${NEXT_PUBLIC_RAG_API_URL:-http://host.docker.internal:8001}
-      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://host.docker.internal:8001}
     volumes:
       - ragcoon_data:/app/data
     # On Linux, host.docker.internal is not automatically defined – this maps it
     # to the host gateway so the container can reach Ollama, the RAG API, etc.
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    healthcheck:
+      test:
+        ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
     restart: unless-stopped
 
 volumes:

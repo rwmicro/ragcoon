@@ -12,6 +12,16 @@ import { open } from 'sqlite'
 import path from 'path'
 import fs from 'fs'
 
+/** Shape of a `PRAGMA table_info(...)` row. */
+interface TableColumnInfo {
+  cid: number
+  name: string
+  type: string
+  notnull: number
+  dflt_value: string | null
+  pk: number
+}
+
 async function migrateDatabase() {
   const dbPath = path.join(process.cwd(), 'data', 'ragcoon.db')
 
@@ -46,8 +56,8 @@ async function migrateDatabase() {
     console.log('📊 Checking current schema...')
 
     // Get current messages table schema
-    const messagesInfo = await db.all("PRAGMA table_info(messages)")
-    const messageColumns = messagesInfo.map((col: any) => col.name)
+    const messagesInfo: TableColumnInfo[] = await db.all("PRAGMA table_info(messages)")
+    const messageColumns = messagesInfo.map((col) => col.name)
 
     console.log('Current messages columns:', messageColumns)
     console.log('')
@@ -82,8 +92,8 @@ async function migrateDatabase() {
     }
 
     // Get current chats table schema
-    const chatsInfo = await db.all("PRAGMA table_info(chats)")
-    const chatColumns = chatsInfo.map((col: any) => col.name)
+    const chatsInfo: TableColumnInfo[] = await db.all("PRAGMA table_info(chats)")
+    const chatColumns = chatsInfo.map((col) => col.name)
 
     console.log('')
     console.log('Current chats columns:', chatColumns)

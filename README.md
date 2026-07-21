@@ -24,7 +24,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-The app will be available at <http://localhost:3000>. SQLite data is persisted in a named Docker volume (`ragcoon_data`). By default the container expects Ollama, LM Studio and the RAG backend to run on the host machine; override `OLLAMA_BASE_URL`, `LMSTUDIO_BASE_URL` and `NEXT_PUBLIC_RAG_API_URL` in `.env` if they live elsewhere.
+The app will be available at <http://localhost:3000>. SQLite data is persisted in a named Docker volume (`ragcoon_data`), and the schema is migrated automatically on every boot. By default the container expects Ollama, LM Studio and the RAG backend to run on the host machine; override `OLLAMA_BASE_URL`, `LMSTUDIO_BASE_URL` and `RAG_API_URL` in `.env` if they live elsewhere.
 
 > **Note – host services must listen on `0.0.0.0`**
 >
@@ -63,14 +63,30 @@ The app starts at <http://localhost:3000>. Make sure Ollama and/or LM Studio are
 
 ## Environment variables
 
+Variables come in two flavours, and the difference matters under Docker.
+
+**Server-side — read at runtime.** Resolved from *inside* the container, which is
+why they default to the Docker gateway. Changing one only needs a restart.
+
 | Variable | Required | Description |
 |---|---|---|
+| `RAG_API_URL` | No | RAG backend URL. Defaults to `localhost:8001` (or `host.docker.internal:8001` in Docker) |
 | `OLLAMA_BASE_URL` | No | Ollama API URL. Defaults to `localhost:11434` (or `host.docker.internal:11434` in Docker) |
 | `LMSTUDIO_BASE_URL` | No | LM Studio API URL (OpenAI-compatible `/v1`). Defaults to `0.0.0.0:1234` (or `host.docker.internal:1234` in Docker) |
-| `NEXT_PUBLIC_RAG_API_URL` | No | RAG backend URL. Defaults to `localhost:8001` (or `host.docker.internal:8001` in Docker) |
 | `TAVILY_API_KEY` | No | Enables the web search toggle. Get a free key at [tavily.com](https://tavily.com) |
-| `HF_API_KEY` / `NEXT_PUBLIC_HF_API_KEY` | No | Hugging Face Inference API key for HF-hosted models |
-| `NEXT_PUBLIC_VOICE_API_URL` | No | Voice API endpoint for TTS/STT support |
+| `HF_API_KEY` | No | Hugging Face Inference API key for HF-hosted models |
+
+**Browser-side — inlined at build time.** Next.js bakes every `NEXT_PUBLIC_*`
+value into the JS bundle during `next build`, so changing one requires
+`docker compose build`, not just a restart. These are fetched by the user's
+browser, so they must be reachable *from the browser* — use `localhost`, never
+`host.docker.internal`.
+
+| Variable | Required | Description |
+|---|---|---|
+| `NEXT_PUBLIC_RAG_API_URL` / `NEXT_PUBLIC_API_URL` | No | RAG backend URL as seen from the browser. Defaults to `localhost:8001` |
+| `NEXT_PUBLIC_VOICE_API_URL` | No | Voice API endpoint for TTS/STT support. Defaults to `localhost:8002` |
+| `NEXT_PUBLIC_HF_API_KEY` | No | Hugging Face key exposed to the browser — anything set here is publicly readable in the bundle |
 
 ## MCP Tools
 
