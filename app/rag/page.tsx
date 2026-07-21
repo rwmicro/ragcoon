@@ -13,9 +13,13 @@ export default function RAGDashboard() {
   const showSidebar = preferences.navigationPosition === "sidebar"
 
   const [backendStatus, setBackendStatus] = useState<"checking" | "available" | "unavailable">("checking")
+  // Resolved server-side and reported by the proxy: the browser talks to
+  // /api/rag and never learns the real backend address on its own.
+  const [backendUrl, setBackendUrl] = useState<string | undefined>()
 
   useEffect(() => {
     checkHealth().then((result) => {
+      setBackendUrl(result.backendUrl)
       if (result.status === "unhealthy") {
         setBackendStatus("unavailable")
       } else {
@@ -44,10 +48,20 @@ export default function RAGDashboard() {
                 <div>
                   <p className="text-foreground text-lg font-medium">Backend unavailable</p>
                   <p className="text-muted-foreground mt-1 text-sm">
-                    The RAG backend could not be reached. Make sure it is running on{" "}
+                    The RAG backend could not be reached
+                    {backendUrl ? (
+                      <>
+                        {" "}on{" "}
+                        <code className="bg-muted rounded px-1 py-0.5 font-mono text-xs">
+                          {backendUrl}
+                        </code>
+                      </>
+                    ) : null}
+                    . Check that it is running and that{" "}
                     <code className="bg-muted rounded px-1 py-0.5 font-mono text-xs">
-                      {process.env.NEXT_PUBLIC_RAG_API_URL || "http://localhost:8001"}
-                    </code>
+                      RAG_API_URL
+                    </code>{" "}
+                    points to it.
                   </p>
                 </div>
                 <button
@@ -55,6 +69,7 @@ export default function RAGDashboard() {
                   onClick={() => {
                     setBackendStatus("checking")
                     checkHealth().then((result) => {
+                      setBackendUrl(result.backendUrl)
                       setBackendStatus(result.status === "unhealthy" ? "unavailable" : "available")
                     })
                   }}

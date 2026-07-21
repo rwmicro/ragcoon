@@ -48,7 +48,9 @@ export const getOrCreateGuestUserId = async (
 
 // --- RAG API ---
 
-const RAG_API_BASE = process.env.NEXT_PUBLIC_RAG_API_URL || "http://localhost:8001"
+// Routed through the Next.js proxy (app/api/rag/[...path]) rather than hitting
+// the Python backend directly from the browser.
+const RAG_API_BASE = "/api/rag"
 
 export interface RAGSource {
   filename: string
@@ -61,7 +63,7 @@ export interface RAGSource {
 export interface QueryParams {
   query: string
   collection_id?: string
-  conversation_history?: any[]
+  conversation_history?: Array<{ role: string; content: string }>
   top_k?: number
   use_hybrid_search?: boolean
   use_reranking?: boolean
@@ -69,7 +71,8 @@ export interface QueryParams {
   use_hyde?: boolean
   use_graph_rag?: boolean
   auto_route?: boolean
-  [key: string]: any
+  // Retrieval knobs are defined by the backend and forwarded verbatim.
+  [key: string]: unknown
 }
 
 export async function queryStream(

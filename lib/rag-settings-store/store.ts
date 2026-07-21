@@ -127,8 +127,7 @@ export const useRAGSettingsStore = create<RAGSettingsStore>()(
       fetchBackendSettings: async () => {
         try {
           // Allow override via env var or assume localhost:8001
-          const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8001";
-          const response = await fetch(`${API_BASE_URL}/config/env`);
+                    const response = await fetch("/api/rag/config/env");
 
           if (!response.ok) {
             console.error("Failed to fetch backend settings");

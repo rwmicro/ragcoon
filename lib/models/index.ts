@@ -1,3 +1,4 @@
+import { getRagApiUrl } from "@/lib/server-config"
 import { getLMStudioModels } from "./data/lmstudio"
 import { getOllamaModels, ollamaModels } from "./data/ollama"
 import { ModelConfig } from "./types"
@@ -12,10 +13,19 @@ let dynamicModelsCache: ModelConfig[] | null = null
 let lastFetchTime = 0
 const CACHE_DURATION = 5 * 60 * 1000 // 5 minutes
 
+/** The collection fields this mapping needs from the backend. */
+type RagCollectionSummary = {
+  id: string
+  title: string
+  file_count?: number
+  chunk_count?: number
+  llm_model?: string
+}
+
 export async function getRagModels(): Promise<ModelConfig[]> {
   try {
     // Fetch collections from Python backend
-    const RAG_API_URL = process.env.NEXT_PUBLIC_RAG_API_URL || "http://127.0.0.1:8001"
+    const RAG_API_URL = getRagApiUrl()
     const response = await fetch(`${RAG_API_URL}/collections`, {
       next: { revalidate: 0 }, // Disable caching
     })
@@ -32,7 +42,7 @@ export async function getRagModels(): Promise<ModelConfig[]> {
     }
 
     // Create a model for each collection
-    return collections.map((col: any) => ({
+    return collections.map((col: RagCollectionSummary) => ({
       id: `rag:${col.id}`,
       name: col.title,
       provider: "RAG",
