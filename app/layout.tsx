@@ -1,4 +1,4 @@
-import type { Metadata } from "next"
+import type { Metadata, Viewport } from "next"
 import localFont from "next/font/local"
 import "./globals.css"
 import { SidebarProvider } from "@/components/ui/sidebar"
@@ -12,6 +12,7 @@ import { LayoutClient } from "./layout-client"
 import { OptimizedProviders } from "./components/optimized-providers"
 import { KeyboardShortcutsWrapper } from "./components/keyboard-shortcuts-wrapper"
 import { ErrorBoundary } from "@/components/error-boundary"
+import { ServiceWorkerRegistration } from "./components/service-worker-registration"
 
 const geistSans = localFont({
   src: "../public/fonts/Geist-Variable.woff2",
@@ -31,6 +32,22 @@ export const metadata: Metadata = {
   title: "RagCoon",
   description:
     "RagCoon is the open-source interface for AI chat. Multi-model, BYOK-ready, and fully self-hostable. Use Claude, OpenAI, Gemini, local models, and more, all in one place.",
+  applicationName: "RagCoon",
+  // Installed on iOS, where the manifest's display mode is ignored.
+  appleWebApp: {
+    capable: true,
+    title: "RagCoon",
+    statusBarStyle: "default",
+  },
+}
+
+export const viewport: Viewport = {
+  // Tints the OS window chrome around the installed app. Values match
+  // --background in globals.css for light and dark.
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+    { media: "(prefers-color-scheme: dark)", color: "#191919" },
+  ],
 }
 
 export default async function RootLayout({
@@ -60,6 +77,7 @@ export default async function RootLayout({
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
         suppressHydrationWarning
       >
+        <ServiceWorkerRegistration />
         <TanstackQueryProvider>
           <LayoutClient />
           <OptimizedProviders userProfile={userProfile}>
