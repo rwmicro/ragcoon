@@ -14,6 +14,7 @@ import {
   ListBullets,
   Plugs,
 } from "@phosphor-icons/react"
+import type { Icon } from "@phosphor-icons/react"
 import { useState } from "react"
 import { InteractionPreferences } from "./appearance/interaction-preferences"
 import { LayoutSettings } from "./appearance/layout-settings"
@@ -39,22 +40,23 @@ type SettingsContentProps = {
 
 type TabType = "general" | "appearance" | "connections" | "models" | "voice" | "backend" | "mcp"
 
-export function SettingsContent({
-  isDrawer = false,
-}: SettingsContentProps) {
-  const [activeTab, setActiveTab] = useState<TabType>("general")
-
-  const SidebarItem = ({
-    value,
-    icon: Icon,
-    label,
-    description,
-  }: {
-    value: TabType
-    icon: any
-    label: string
-    description?: string
-  }) => (
+// Defined at module scope: a component created during render gets a new
+// identity on every pass, which remounts its subtree and makes the React
+// Compiler bail out of memoizing this file.
+function SidebarItem({
+  value,
+  icon: Icon,
+  label,
+  description,
+  activeTab,
+}: {
+  value: TabType
+  icon: Icon
+  label: string
+  description?: string
+  activeTab: TabType
+}) {
+  return (
     <TabsTrigger
       value={value}
       className={cn(
@@ -77,6 +79,13 @@ export function SettingsContent({
       </div>
     </TabsTrigger>
   )
+}
+
+export function SettingsContent({
+  isDrawer = false,
+}: SettingsContentProps) {
+  const [activeTab, setActiveTab] = useState<TabType>("general")
+
 
   return (
     <div
@@ -217,42 +226,49 @@ export function SettingsContent({
 
               <TabsList className="flex flex-col h-auto bg-transparent p-0 gap-1">
                 <SidebarItem
+                  activeTab={activeTab}
                   value="general"
                   icon={GearSixIcon}
                   label="General"
                   description="Profile & Behavior"
                 />
                 <SidebarItem
+                  activeTab={activeTab}
                   value="appearance"
                   icon={PaintBrushIcon}
                   label="Appearance"
                   description="Theme & Layout"
                 />
                 <SidebarItem
+                  activeTab={activeTab}
                   value="connections"
                   icon={PlugsConnectedIcon}
                   label="Connections"
                   description="Models & API"
                 />
                 <SidebarItem
+                  activeTab={activeTab}
                   value="models"
                   icon={ListBullets}
                   label="Models"
                   description="Model Visibility"
                 />
                 <SidebarItem
+                  activeTab={activeTab}
                   value="voice"
                   icon={Microphone}
                   label="Voice"
                   description="TTS & STT"
                 />
                 <SidebarItem
+                  activeTab={activeTab}
                   value="backend"
                   icon={GearSixIcon}
                   label="Backend"
                   description="Environment Config"
                 />
                 <SidebarItem
+                  activeTab={activeTab}
                   value="mcp"
                   icon={Plugs}
                   label="MCP"

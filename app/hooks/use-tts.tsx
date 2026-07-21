@@ -1,6 +1,7 @@
 "use client"
 
 import { detectLanguage } from "@/lib/constants/language-map"
+import { getVoiceApiUrl } from "@/lib/voice-config"
 import { useCallback, useRef, useState } from "react"
 
 export function useTTS(apiUrl?: string) {
@@ -9,21 +10,28 @@ export function useTTS(apiUrl?: string) {
   const audioSourcesRef = useRef<AudioBufferSourceNode[]>([])
   const abortControllerRef = useRef<AbortController | null>(null)
 
-  // Get API URL from settings or use default
-  const getApiUrl = () => {
-    if (apiUrl) return apiUrl
-
-    try {
-      const settings = localStorage.getItem("voiceSettings")
-      if (settings) {
-        const parsed = JSON.parse(settings)
-        return parsed.apiUrl || process.env.NEXT_PUBLIC_VOICE_API_URL || "http://localhost:8002"
-      }
-    } catch (e) {
-      console.warn("Failed to read voice settings", e)
+  // Declared before `speak`, which calls it: the compiler cannot reason
+  // about a const used ahead of its declaration, even though the call only
+  // happens later at runtime.
+  const stop = useCallback(() => {
+    // Abort ongoing fetch
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort()
+      abortControllerRef.current = null
     }
-    return process.env.NEXT_PUBLIC_VOICE_API_URL || "http://localhost:8002"
-  }
+
+    // Stop all audio sources
+    audioSourcesRef.current.forEach((source) => {
+      try {
+        source.stop()
+      } catch (e) {
+        // Ignore if already stopped
+      }
+    })
+    audioSourcesRef.current = []
+
+    setIsPlaying(false)
+  }, [])
 
   const speak = useCallback(
     async (text: string, language?: string) => {
@@ -36,7 +44,7 @@ export function useTTS(apiUrl?: string) {
       abortControllerRef.current = new AbortController()
 
       try {
-        const currentApiUrl = getApiUrl()
+        const currentApiUrl = getVoiceApiUrl(apiUrl)
         console.log(`🔊 TTS Request: "${text.substring(0, 50)}..." in ${detectedLanguage}`)
 
         // Call the TTS API
@@ -106,28 +114,9 @@ export function useTTS(apiUrl?: string) {
         setIsPlaying(false)
       }
     },
-    []
+    [stop, apiUrl]
   )
 
-  const stop = useCallback(() => {
-    // Abort ongoing fetch
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort()
-      abortControllerRef.current = null
-    }
-
-    // Stop all audio sources
-    audioSourcesRef.current.forEach((source) => {
-      try {
-        source.stop()
-      } catch (e) {
-        // Ignore if already stopped
-      }
-    })
-    audioSourcesRef.current = []
-
-    setIsPlaying(false)
-  }, [])
 
   return {
     speak,

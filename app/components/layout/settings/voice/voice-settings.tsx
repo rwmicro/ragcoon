@@ -9,98 +9,26 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Microphone, SpeakerHigh } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
+import { getVoiceApiUrl } from "@/lib/voice-config"
+import {
+  AVAILABLE_VOICES,
+  DEFAULT_LANGUAGES,
+  TEST_PHRASES,
+  type VoiceLanguage,
+} from "./voice-data"
 import { TTSProviderSelector } from "./tts-provider-selector"
 import { useUserPreferences } from "@/lib/user-preference-store/provider"
 import { Switch } from "@/components/ui/switch"
 
-interface VoiceLanguage {
-  code: string
-  name: string
-  ttsVoice?: string
-}
 
-const DEFAULT_LANGUAGES: VoiceLanguage[] = [
-  { code: "ar", name: "🇸🇦 العربية (Arabic)", ttsVoice: "default" },
-  { code: "zh", name: "🇨🇳 中文 (Chinese)", ttsVoice: "zf_xiaobei" },
-  { code: "da", name: "🇩🇰 Dansk (Danish)", ttsVoice: "default" },
-  { code: "nl", name: "🇳🇱 Nederlands (Dutch)", ttsVoice: "default" },
-  { code: "en", name: "🇬🇧 English", ttsVoice: "bf_emma" },
-  { code: "fi", name: "🇫🇮 Suomi (Finnish)", ttsVoice: "default" },
-  { code: "fr", name: "🇫🇷 Français (French)", ttsVoice: "ff_siwis" },
-  { code: "de", name: "🇩🇪 Deutsch (German)", ttsVoice: "default" },
-  { code: "el", name: "🇬🇷 Ελληνικά (Greek)", ttsVoice: "default" },
-  { code: "he", name: "🇮🇱 עברית (Hebrew)", ttsVoice: "default" },
-  { code: "hi", name: "🇮🇳 हिन्दी (Hindi)", ttsVoice: "hf_alpha" },
-  { code: "ms", name: "🇲🇾 Bahasa Melayu (Indonesian/Malay)", ttsVoice: "default" },
-  { code: "it", name: "🇮🇹 Italiano (Italian)", ttsVoice: "if_sara" },
-  { code: "ja", name: "🇯🇵 日本語 (Japanese)", ttsVoice: "jf_alpha" },
-  { code: "ko", name: "🇰🇷 한국어 (Korean)", ttsVoice: "default" },
-  { code: "no", name: "🇳🇴 Norsk (Norwegian)", ttsVoice: "default" },
-  { code: "pl", name: "🇵🇱 Polski (Polish)", ttsVoice: "default" },
-  { code: "pt", name: "🇵🇹 Português (Portuguese)", ttsVoice: "pf_dora" },
-  { code: "ru", name: "🇷🇺 Русский (Russian)", ttsVoice: "default" },
-  { code: "es", name: "🇪🇸 Español (Spanish)", ttsVoice: "ef_dora" },
-  { code: "sv", name: "🇸🇪 Svenska (Swedish)", ttsVoice: "default" },
-  { code: "sw", name: "🇹🇿 Kiswahili (Swahili)", ttsVoice: "default" },
-  { code: "tr", name: "🇹🇷 Türkçe (Turkish)", ttsVoice: "default" },
-]
-
-// Test phrases for each language (all 23 Chatterbox-supported languages + others)
-const TEST_PHRASES: Record<string, string> = {
-  ar: "مرحبا، هذا اختبار لنظام تحويل النص إلى كلام.",
-  zh: "你好，这是文本转语音系统的测试。",
-  da: "Hej, dette er en test af tekst-til-tale systemet.",
-  nl: "Hallo, dit is een test van het tekst-naar-spraak systeem.",
-  en: "Hello, this is a test of the text to speech system.",
-  fi: "Hei, tämä on teksti puheeksi -järjestelmän testi.",
-  fr: "Bonjour, ceci est un test du système de synthèse vocale.",
-  de: "Hallo, dies ist ein Test des Text-zu-Sprache-Systems.",
-  el: "Γεια σας, αυτή είναι μια δοκιμή του συστήματος μετατροπής κειμένου σε ομιλία.",
-  he: "שלום, זהו מבחן של מערכת המרת טקסט לדיבור.",
-  hi: "नमस्ते, यह टेक्स्ट टू स्पीच सिस्टम का परीक्षण है।",
-  ms: "Halo, ini adalah ujian sistem teks ke ucapan.",
-  it: "Ciao, questo è un test del sistema di sintesi vocale.",
-  ja: "こんにちは、これはテキスト読み上げシステムのテストです。",
-  ko: "안녕하세요, 이것은 텍스트 음성 변환 시스템의 테스트입니다.",
-  no: "Hei, dette er en test av tekst-til-tale systemet.",
-  pl: "Cześć, to jest test systemu zamiany tekstu na mowę.",
-  pt: "Olá, este é um teste do sistema de conversão de texto em fala.",
-  ru: "Здравствуйте, это тест системы преобразования текста в речь.",
-  es: "Hola, esta es una prueba del sistema de texto a voz.",
-  sv: "Hej, detta är ett test av text-till-tal systemet.",
-  sw: "Hujambo, hii ni jaribio la mfumo wa kubadilisha maandishi kuwa sauti.",
-  tr: "Merhaba, bu metin okuma sisteminin bir testidir.",
-}
-
-// Fallback voice mappings (will be overridden by API data)
-const AVAILABLE_VOICES = {
-  en: ["af_bella", "bf_emma"],
-  ar: ["default"],
-  da: ["default"],
-  de: ["default"],
-  el: ["default"],
-  es: ["ef_dora"],
-  fi: ["default"],
-  fr: ["ff_siwis"],
-  he: ["default"],
-  hi: ["hf_alpha"],
-  it: ["if_sara"],
-  ja: ["jf_alpha"],
-  ko: ["default"],
-  ms: ["default"],
-  nl: ["default"],
-  no: ["default"],
-  pl: ["default"],
-  pt: ["pf_dora"],
-  ru: ["default"],
-  sv: ["default"],
-  sw: ["default"],
-  tr: ["default"],
-  zh: ["zf_xiaobei"],
+/** A voice entry as returned by the voice backend. */
+type BackendVoice = {
+  id: string
+  language: string
 }
 
 export function VoiceSettings() {
-  const [apiUrl, setApiUrl] = useState(process.env.NEXT_PUBLIC_VOICE_API_URL || "http://localhost:8002")
+  const [apiUrl, setApiUrl] = useState(getVoiceApiUrl())
   const [sttModel, setSttModel] = useState("openai/whisper-small")
   const [ttsModel, setTtsModel] = useState("hexgrad/Kokoro-82M")
   const [currentTtsProvider, setCurrentTtsProvider] = useState("kokoro")
@@ -126,7 +54,7 @@ export function VoiceSettings() {
       const saved = localStorage.getItem("voiceSettings")
       if (saved) {
         const settings = JSON.parse(saved)
-        setApiUrl(settings.apiUrl || process.env.NEXT_PUBLIC_VOICE_API_URL || "http://localhost:8002")
+        setApiUrl(getVoiceApiUrl(settings.apiUrl))
         setSttModel(settings.sttModel || "openai/whisper-small")
         setTtsModel(settings.ttsModel || "hexgrad/Kokoro-82M")
         setLanguages(settings.languages || DEFAULT_LANGUAGES)
@@ -161,34 +89,8 @@ export function VoiceSettings() {
     getDevices()
   }, [])
 
-  // Check API connection on mount and when URL changes
-  useEffect(() => {
-    // Only run on client side
-    if (typeof window === 'undefined') return
-    checkConnection()
-  }, [apiUrl])
-
-  const checkConnection = async () => {
-    try {
-      const response = await fetch(`${apiUrl}/api/voice/health`)
-      if (response.ok) {
-        const data = await response.json()
-        setIsConnected(true)
-        // Support both v1 and v2 API formats
-        const sttModelFromApi = data.models_loaded?.stt_model || data.stt_model || sttModel
-        setSttModel(sttModelFromApi)
-        console.log("✅ Voice API connected:", data)
-        // Fetch voices after successful connection
-        fetchVoices()
-      } else {
-        setIsConnected(false)
-        console.log("⚠️ Voice API health check failed:", response.status, response.statusText)
-      }
-    } catch {
-      setIsConnected(false)
-    }
-  }
-
+  // Declared before checkConnection, which calls it, so the compiler can
+  // follow the call chain.
   const fetchVoices = async () => {
     try {
       const response = await fetch(`${apiUrl}/api/voice/tts/voices`)
@@ -198,7 +100,7 @@ export function VoiceSettings() {
 
         // Group voices by language
         const voicesByLang: Record<string, string[]> = {}
-        data.voices.forEach((voice: any) => {
+        data.voices.forEach((voice: BackendVoice) => {
           const lang = voice.language
           if (!voicesByLang[lang]) {
             voicesByLang[lang] = []
@@ -231,6 +133,35 @@ export function VoiceSettings() {
       // voices unavailable, keep empty state
     }
   }
+
+  const checkConnection = async () => {
+    try {
+      const response = await fetch(`${apiUrl}/api/voice/health`)
+      if (response.ok) {
+        const data = await response.json()
+        setIsConnected(true)
+        // Support both v1 and v2 API formats
+        const sttModelFromApi = data.models_loaded?.stt_model || data.stt_model || sttModel
+        setSttModel(sttModelFromApi)
+        console.log("✅ Voice API connected:", data)
+        // Fetch voices after successful connection
+        fetchVoices()
+      } else {
+        setIsConnected(false)
+        console.log("⚠️ Voice API health check failed:", response.status, response.statusText)
+      }
+    } catch {
+      setIsConnected(false)
+    }
+  }
+
+  // Declared after checkConnection so the compiler can follow the call.
+  useEffect(() => {
+    // Only run on client side
+    if (typeof window === 'undefined') return
+    checkConnection()
+  }, [apiUrl])
+
 
   const handleProviderChange = (provider: string) => {
     console.log("🔄 Provider changed to:", provider)
@@ -714,7 +645,7 @@ export function VoiceSettings() {
 
                                 {/* Test phrase preview */}
                                 <div className="mt-2 p-2 bg-muted/30 rounded text-xs text-muted-foreground italic border border-dashed">
-                                  "{TEST_PHRASES[lang.code]?.substring(0, 50)}..."
+                                  &ldquo;{TEST_PHRASES[lang.code]?.substring(0, 50)}&hellip;&rdquo;
                                 </div>
                               </div>
                             </div>

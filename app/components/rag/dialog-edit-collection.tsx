@@ -54,12 +54,6 @@ export function DialogEditCollection({
   // Embeddings stay on Ollama/HuggingFace (LM Studio is used for chat generation)
   const embeddingModels = ollamaModels.filter((model) => model.id.includes("embed"))
 
-  // Load collection data
-  useEffect(() => {
-    if (isOpen && collectionId) {
-      loadCollection()
-    }
-  }, [isOpen, collectionId])
 
   const loadCollection = async () => {
     setLoading(true)
@@ -75,6 +69,13 @@ export function DialogEditCollection({
       setLoading(false)
     }
   }
+
+  // Load collection data
+  useEffect(() => {
+    if (isOpen && collectionId) {
+      loadCollection()
+    }
+  }, [isOpen, collectionId])
 
   const handleSave = async () => {
     if (!collection) return

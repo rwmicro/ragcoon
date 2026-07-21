@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge"
 import { SpeakerHigh, CheckCircle, Warning } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
+import { getVoiceApiUrl } from "@/lib/voice-config"
 
 interface TTSProvider {
   id: string
@@ -56,7 +57,7 @@ const TTS_PROVIDERS_INFO: Record<string, TTSProvider> = {
 }
 
 export function TTSProviderSelector({
-  apiUrl = process.env.NEXT_PUBLIC_VOICE_API_URL || "http://localhost:8002",
+  apiUrl = getVoiceApiUrl(),
   onProviderChange
 }: {
   apiUrl?: string
@@ -79,18 +80,6 @@ export function TTSProviderSelector({
       setF5ModelVariant(saved)
     }
   }, [])
-
-  // Fetch available providers on mount
-  useEffect(() => {
-    fetchProviders()
-  }, [apiUrl])
-
-  // Fetch voices when provider or language changes
-  useEffect(() => {
-    if (isConnected) {
-      fetchVoices(selectedLanguage)
-    }
-  }, [currentProvider, selectedLanguage, isConnected])
 
   const fetchProviders = async () => {
     try {
@@ -122,6 +111,11 @@ export function TTSProviderSelector({
     }
   }
 
+  // Declared after fetchProviders so the compiler can follow the call.
+  useEffect(() => {
+    fetchProviders()
+  }, [apiUrl])
+
   const fetchVoices = async (language?: string) => {
     try {
       const url = language
@@ -146,6 +140,13 @@ export function TTSProviderSelector({
       console.error("Error fetching voices:", error)
     }
   }
+
+  // Declared after fetchVoices so the compiler can follow the call.
+  useEffect(() => {
+    if (isConnected) {
+      fetchVoices(selectedLanguage)
+    }
+  }, [currentProvider, selectedLanguage, isConnected])
 
   const switchProvider = async (providerId: string) => {
     try {

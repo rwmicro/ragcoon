@@ -27,14 +27,17 @@ export function SidebarProjectItem({ project }: SidebarProjectItemProps) {
   const [editName, setEditName] = useState(project.name || "")
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
-  const lastProjectNameRef = useRef(project.name)
+  const [lastProjectName, setLastProjectName] = useState(project.name)
   const isMobile = useBreakpoint(768)
   const containerRef = useRef<HTMLDivElement | null>(null)
   const pathname = usePathname()
   const queryClient = useQueryClient()
 
-  if (!isEditing && lastProjectNameRef.current !== project.name) {
-    lastProjectNameRef.current = project.name
+  // Adjusting state during render is the pattern React documents for "reset
+  // state when a prop changes"; the previous value is held in state rather
+  // than a ref so the compiler can track it.
+  if (!isEditing && lastProjectName !== project.name) {
+    setLastProjectName(project.name)
     setEditName(project.name || "")
   }
 

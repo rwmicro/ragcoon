@@ -110,6 +110,36 @@ export type MorphingPopoverTriggerProps = {
   className?: string
 } & React.ComponentProps<typeof motion.button>
 
+/**
+ * `motion.create` builds a new component, and calling it during render hands
+ * React a fresh type on every pass — which remounts the subtree and loses its
+ * state. The wrapped component depends on a runtime value (`children.type`),
+ * so it cannot simply be hoisted; cache it per element type instead so each
+ * type maps to one stable component for the lifetime of the page.
+ */
+type ElementTypeOf = string | React.JSXElementConstructor<never>
+
+function createMotionComponent(type: ElementTypeOf) {
+  return motion.create(
+    type as React.ForwardRefExoticComponent<Record<string, unknown>>
+  )
+}
+
+// Keyed by element type, which is a module-level constant in practice, so the
+// map stays as small as the number of distinct triggers in the app.
+const motionComponentCache = new Map<ElementTypeOf, unknown>()
+
+function getMotionComponent(type: ElementTypeOf) {
+  const cached = motionComponentCache.get(type)
+  if (cached) {
+    return cached as ReturnType<typeof createMotionComponent>
+  }
+
+  const created = createMotionComponent(type)
+  motionComponentCache.set(type, created)
+  return created
+}
+
 function MorphingPopoverTrigger({
   children,
   className,
@@ -124,12 +154,15 @@ function MorphingPopoverTrigger({
   }
 
   if (asChild && isValidElement(children)) {
-    const MotionComponent = motion.create(
-      children.type as React.ForwardRefExoticComponent<Record<string, unknown>>
-    )
+    const MotionComponent = getMotionComponent(children.type)
     const childProps = children.props as Record<string, unknown>
 
     return (
+      // The rule cannot see through the cache: the wrapped component depends
+      // on a runtime value, so it can only be built here — but
+      // getMotionComponent returns the same instance for a given type, which
+      // is the instability the rule actually guards against.
+      // eslint-disable-next-line react-hooks/static-components
       <MotionComponent
         {...childProps}
         onClick={context.open}
