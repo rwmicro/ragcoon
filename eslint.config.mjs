@@ -1,16 +1,27 @@
-import { dirname } from "path"
-import { fileURLToPath } from "url"
-import { FlatCompat } from "@eslint/eslintrc"
+import nextCoreWebVitals from "eslint-config-next/core-web-vitals"
+import nextTypescript from "eslint-config-next/typescript"
 
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = dirname(__filename)
-
-const compat = new FlatCompat({
-  baseDirectory: __dirname,
-})
-
+// eslint-config-next ships a native flat config since v16, so the
+// @eslint/eslintrc FlatCompat shim is no longer needed (and now throws on it).
 const eslintConfig = [
-  ...compat.extends("next/core-web-vitals", "next/typescript"),
+  {
+    ignores: [
+      ".next/**",
+      "dist-scripts/**",
+      "next-env.d.ts",
+      "coverage/**",
+    ],
+  },
+  ...nextCoreWebVitals,
+  ...nextTypescript,
+  {
+    // Plain CommonJS config files: `require` is the correct idiom here, and the
+    // TypeScript-oriented rules do not apply.
+    files: ["*.config.js", "*.config.mjs"],
+    rules: {
+      "@typescript-eslint/no-require-imports": "off",
+    },
+  },
 ]
 
 export default eslintConfig
