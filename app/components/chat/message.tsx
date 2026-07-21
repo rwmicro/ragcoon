@@ -2,6 +2,8 @@ import { Message as MessageType } from "@ai-sdk/react"
 import React, { memo, useMemo, useState, useEffect, useRef } from "react"
 import { MessageAssistant } from "./message-assistant"
 import { MessageUser } from "./message-user"
+import type { JSONValue } from "ai"
+import { isRagSourcesItem } from "./stream-data"
 
 type MessageProps = {
   variant: MessageType["role"]
@@ -18,7 +20,7 @@ type MessageProps = {
   className?: string
   onQuote?: (text: string, messageId: string) => void
   currentModel?: string
-  streamData?: any[] // Custom data from AI SDK stream
+  streamData?: JSONValue[]
   chatId?: string | null
 }
 
@@ -95,8 +97,8 @@ export const Message = memo(function Message({
 
     const extras: typeof base = []
 
-    const ragSourcesData = streamData.find((item: any) => item?.type === 'rag_sources')
-    if (ragSourcesData?.sources) {
+    const ragSourcesData = streamData.find(isRagSourcesItem)
+    if (ragSourcesData) {
       const sourcesBase64 = Buffer.from(JSON.stringify(ragSourcesData.sources)).toString('base64')
       extras.push({
         name: '__rag_sources__',

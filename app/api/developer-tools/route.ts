@@ -5,9 +5,17 @@ import { logger } from '@/lib/logger'
  * GET /api/developer-tools
  * Returns information about developer tool connections (API keys, integrations, etc.)
  */
+/** A developer-facing integration surfaced in settings. */
+type DeveloperTool = {
+  id: string
+  name: string
+  connected: boolean
+}
+
 export async function GET() {
   try {
-    const tools: any[] = []
+    // Populated as integrations are added; see the notes below.
+    const tools: DeveloperTool[] = []
 
     // You can add tools here as needed, for example:
     // - API keys for external services

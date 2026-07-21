@@ -1,6 +1,7 @@
 import { SYSTEM_PROMPT_DEFAULT } from "@/lib/config"
 import { getAllModels } from "@/lib/models"
 import { getMCPTools } from "@/lib/mcp/client"
+import { getRagApiUrl } from "@/lib/server-config"
 import { pageReaderTools, webSearchTools } from "@/lib/tools/web-search"
 import { Attachment } from "@ai-sdk/ui-utils"
 import { extractReasoningMiddleware, Message as MessageAISDK, streamText, ToolSet, wrapLanguageModel } from "ai"
@@ -11,18 +12,9 @@ import {
 } from "./api"
 import { createErrorResponse, extractErrorMessage } from "./utils"
 import { logger } from "@/lib/logger"
+import { extractMessageText, type MessageContent, type MessageContentPart } from "@/lib/message-content"
 
 export const maxDuration = 60
-
-function extractMessageText(content: string | any[]): string {
-  if (typeof content === "string") return content
-  if (Array.isArray(content)) {
-    return (content as any[])
-      .map((part: any) => (typeof part === "string" ? part : part.text || ""))
-      .join("")
-  }
-  return ""
-}
 
 type ChatRequest = {
   messages: MessageAISDK[]
@@ -116,7 +108,7 @@ export async function POST(req: Request) {
       }
 
       if (Array.isArray(msg.content)) {
-        const cleanedParts = (msg.content as any[]).filter((part: any) => {
+        const cleanedParts = (msg.content as MessageContentPart[]).filter((part) => {
           // Completely remove tool_result parts - they often cause validation errors
           if (part.type === 'tool_result') {
             return false
@@ -148,7 +140,7 @@ export async function POST(req: Request) {
     })
 
     const userMessage = messages[messages.length - 1]
-    const contentStr = extractMessageText(userMessage.content)
+    const contentStr = extractMessageText(userMessage.content as MessageContent)
 
     const [allModels] = await Promise.all([
       getAllModels(),
@@ -171,12 +163,12 @@ export async function POST(req: Request) {
       throw new Error(`Model ${model} not found`)
     }
 
-    const RAG_API_URL = process.env.NEXT_PUBLIC_RAG_API_URL || "http://127.0.0.1:8001"
+    const RAG_API_URL = getRagApiUrl()
 
     // RAG model handling - proxy to Python backend
     if (modelConfig.isRAG || model.startsWith('rag:')) {
 
-      const rawQuery = extractMessageText(userMessage.content)
+      const rawQuery = extractMessageText(userMessage.content as MessageContent)
 
       const query = rawQuery.trim().slice(0, 10_000)
       if (!query) {
@@ -189,13 +181,14 @@ export async function POST(req: Request) {
       // Extract conversation history (excluding the current user message)
       const conversationHistory = messages.slice(0, -1).map(msg => ({
         role: msg.role,
-        content: extractMessageText(msg.content),
+        content: extractMessageText(msg.content as MessageContent),
       }))
 
       // Create streaming response from Python backend
       const encoder = new TextEncoder()
       let fullAnswer = ''
-      let ragSources: any[] = []
+      // Opaque to this route: read only for length and re-serialized as-is.
+      let ragSources: unknown[] = []
 
       const stream = new ReadableStream({
         async start(controller) {
@@ -347,7 +340,7 @@ export async function POST(req: Request) {
             await storeAssistantMessage({
               validation,
               chatId,
-              messages: [{ role: 'assistant', content: fullAnswer }] as any,
+              messages: [{ role: 'assistant', content: fullAnswer }],
               message_group_id,
               model,
             })
@@ -412,7 +405,7 @@ When you do use web search:
     }
 
     // Messages are already cleaned at the top of the function
-    let enhancedMessages = messages
+    const enhancedMessages = messages
 
     // Ollama doesn't require API keys
     const apiKey: string | undefined = undefined

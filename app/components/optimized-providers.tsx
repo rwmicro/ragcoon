@@ -8,6 +8,7 @@ import { AISettingsProvider } from "@/lib/ai-settings-store/provider"
 import { RAGSettingsProvider } from "@/lib/rag-settings-store/provider"
 import { UserProvider } from "@/lib/user-store/provider"
 import { memo, Suspense, useEffect, useState } from "react"
+import type { UserProfile } from "@/lib/user/types"
 
 /**
  * Optimized Provider Wrapper
@@ -30,7 +31,7 @@ export function OptimizedProviders({
   userProfile
 }: {
   children: React.ReactNode
-  userProfile: any
+  userProfile: UserProfile | null
 }) {
   return (
     <Suspense fallback={<ProviderLoadingFallback />}>

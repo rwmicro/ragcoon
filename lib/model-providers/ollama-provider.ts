@@ -1,3 +1,4 @@
+import type { OllamaListResponse } from "@/lib/models/data/ollama"
 import type { ModelProvider, Model, ModelInfo } from "./types"
 
 export class OllamaProvider implements ModelProvider {
@@ -16,8 +17,8 @@ export class OllamaProvider implements ModelProvider {
         throw new Error("Failed to fetch models")
       }
 
-      const data = await response.json()
-      return data.models?.map((model: any) => ({
+      const data = (await response.json()) as OllamaListResponse
+      return data.models?.map((model) => ({
         id: model.name,
         name: model.name,
         provider: this.type,

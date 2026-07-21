@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({ success: false, error: 'Missing required field: chatId' }, { status: 400 })
           }
           let query = 'SELECT * FROM messages WHERE chat_id = ? ORDER BY created_at ASC'
-          const params: any[] = [chatId]
+          const params: (string | number)[] = [chatId]
 
           if (typeof limit === 'number' && Number.isFinite(limit) && limit > 0) {
             const safeLimit = Math.min(Math.floor(limit), 1000)

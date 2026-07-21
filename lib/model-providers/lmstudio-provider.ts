@@ -1,5 +1,12 @@
 import type { Model, ModelInfo, ModelProvider } from "./types"
 
+/** An entry of the OpenAI-compatible /v1/models response. */
+type LMStudioModelEntry = {
+  id: string
+  object?: string
+  owned_by?: string
+}
+
 /**
  * LM Studio exposes an OpenAI-compatible API at http://0.0.0.0:1234/v1 by default.
  * /v1/models returns { data: [{ id, object, owned_by, ... }] }.
@@ -24,7 +31,9 @@ export class LMStudioProvider implements ModelProvider {
         throw new Error(`LM Studio /models failed: ${response.status}`)
       }
       const data = await response.json()
-      const entries: any[] = Array.isArray(data?.data) ? data.data : []
+      const entries: LMStudioModelEntry[] = Array.isArray(data?.data)
+        ? data.data
+        : []
       return entries.map((entry) => ({
         id: entry.id,
         name: entry.id,

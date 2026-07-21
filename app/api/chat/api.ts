@@ -10,10 +10,26 @@ import { validateUserIdentity } from "@/lib/server/api"
 import { getDb } from '@/lib/db'
 import { logger } from '@/lib/logger'
 import { nanoid } from 'nanoid'
+import type { MessageContentPart } from '@/lib/message-content'
+
+/**
+ * The fields this writer actually persists. Declared structurally rather than
+ * pulled from the SDK's `Message`, whose shape shifts between minor versions —
+ * and deliberately without an index signature, which would stop interfaces
+ * from being assignable to it.
+ */
+type StorableMessage = {
+  role: string
+  // Null-able: the SDK emits messages with no content for tool-only turns.
+  content: MessageContentPart | MessageContentPart[] | string | null
+  id?: string
+  parts?: unknown
+  experimental_attachments?: unknown
+}
 
 async function saveFinalAssistantMessageToSQLite(
   chatId: string,
-  messages: any[],
+  messages: StorableMessage[],
   message_group_id?: string,
   model?: string
 ): Promise<void> {
@@ -30,7 +46,7 @@ async function saveFinalAssistantMessageToSQLite(
         content = msg.content
       } else if (Array.isArray(msg.content)) {
         content = msg.content
-          .map((part: any) => typeof part === 'string' ? part : part.text || '')
+          .map((part) => typeof part === 'string' ? part : part.text || '')
           .join('')
       } else if (msg.content && typeof msg.content === 'object') {
         content = msg.content.text || JSON.stringify(msg.content)

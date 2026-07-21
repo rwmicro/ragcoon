@@ -92,9 +92,12 @@ function toast(toast: Omit<ToastProps, "id">) {
 }
 
 // Add static methods to match sonner API for convenience
-toast.success = (message: string, options?: any) => toast({ title: message, status: "success", ...options })
-toast.error = (message: string, options?: any) => toast({ title: message, status: "error", ...options })
-toast.info = (message: string, options?: any) => toast({ title: message, status: "info", ...options })
-toast.warning = (message: string, options?: any) => toast({ title: message, status: "warning", ...options })
+/** Everything a caller may pass besides the message and the status. */
+type ToastOptions = Partial<Omit<ToastProps, "id" | "title" | "status">>
+
+toast.success = (message: string, options?: ToastOptions) => toast({ title: message, status: "success", ...options })
+toast.error = (message: string, options?: ToastOptions) => toast({ title: message, status: "error", ...options })
+toast.info = (message: string, options?: ToastOptions) => toast({ title: message, status: "info", ...options })
+toast.warning = (message: string, options?: ToastOptions) => toast({ title: message, status: "warning", ...options })
 
 export { toast }

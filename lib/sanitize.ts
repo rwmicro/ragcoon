@@ -4,10 +4,15 @@ import createDOMPurify from "dompurify"
 let DOMPurify: ReturnType<typeof createDOMPurify>
 
 if (typeof window === 'undefined') {
-  // Server-side: use JSDOM
+  // Server-side: use JSDOM. This require stays lazy on purpose — a static
+  // import would pull jsdom (and its transitive deps) into the client bundle
+  // even though this branch never runs there.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { JSDOM } = require("jsdom")
   const jsdomWindow = new JSDOM("").window
-  DOMPurify = createDOMPurify(jsdomWindow as any)
+  DOMPurify = createDOMPurify(
+    jsdomWindow as unknown as Parameters<typeof createDOMPurify>[0]
+  )
 } else {
   // Client-side: use native window
   DOMPurify = createDOMPurify(window)

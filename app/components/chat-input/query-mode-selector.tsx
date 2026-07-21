@@ -21,6 +21,7 @@ import {
   MagnifyingGlass,
 } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
+import type { Icon } from "@phosphor-icons/react"
 
 export type QueryMode = "qa" | "summarize" | "compare" | "extract"
 
@@ -28,7 +29,7 @@ export interface QueryModeOption {
   value: QueryMode
   label: string
   description: string
-  icon: React.ComponentType<any>
+  icon: Icon
   systemPrompt: string
 }
 
