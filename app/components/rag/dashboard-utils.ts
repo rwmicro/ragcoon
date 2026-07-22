@@ -50,7 +50,7 @@ export interface ExtendedIngestionSettings {
   rerankerModel: string
 }
 
-export type ChunkingStrategy = "semantic" | "recursive" | "markdown"
+export type ChunkingStrategy = "semantic" | "recursive" | "markdown" | "smart"
 
 // ─── Defaults ─────────────────────────────────────────────────────────────────
 
@@ -153,7 +153,10 @@ export function createUrlUploadItem(url: string): FileUploadItem {
  * fall back to "semantic". Any of the supported strategies pass through.
  */
 export function resolveChunkingStrategy(strategy: string): ChunkingStrategy {
-  return strategy === "smart" ? "semantic" : (strategy as ChunkingStrategy)
+  // "smart" used to be a frontend-only alias resolved to "semantic" before
+  // sending; the backend now accepts it on every ingestion route, so it is
+  // forwarded as-is and the backend picks the strategy per document.
+  return strategy as ChunkingStrategy
 }
 
 // ─── Backend env-config mapping ───────────────────────────────────────────────

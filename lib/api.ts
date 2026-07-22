@@ -99,6 +99,12 @@ export async function queryStream(
     const reader = response.body.getReader()
     const decoder = new TextDecoder()
     let buffer = "" // Buffer for incomplete lines
+    // "No relevant documents" arrives as a status event with status:"error",
+    // usually followed by a human-readable plain-text tail. Track both so the
+    // user always gets the message exactly once: prefer the tail when it
+    // comes, fall back to the event's message when it doesn't.
+    let receivedContent = false
+    let statusErrorMessage: string | null = null
 
     while (true) {
       const { done, value } = await reader.read()
@@ -112,13 +118,22 @@ export async function queryStream(
       buffer = lines.pop() || "" // Keep last incomplete line in buffer
 
       for (const line of lines) {
+        processLine(line)
+      }
+    }
+
+    // The stream's last line often lacks a trailing newline — the live
+    // backend's plain-text tail does — and would otherwise die in the buffer.
+    processLine(buffer)
+
+    function processLine(line: string) {
         // Skip empty lines
-        if (!line.trim()) continue
+        if (!line.trim()) return
 
         if (line.startsWith("data: ")) {
           const data = line.slice(6)
 
-          if (data === "[DONE]") continue
+          if (data === "[DONE]") return
 
           // Check for sources marker
           if (data.includes("<!-- RAG_SOURCES:")) {
@@ -139,32 +154,39 @@ export async function queryStream(
             const cleanText = data.replace(/<!-- RAG_SOURCES:.*? -->/g, "")
             if (!cleanText.trim()) {
               // Skip empty lines
-              continue
+              return
             }
 
             // Try to parse as JSON first
             try {
               const json = JSON.parse(data)
 
-              // Filter out status messages - only process content chunks
+              // Status messages are progress noise, except the error status,
+              // which carries the outcome ("No relevant documents found…").
               if (json.type === "status") {
-                // Skip status messages (started, retrieving, reranking, generating, completed, etc.)
-                continue
+                if (json.status === "error" && json.message) {
+                  statusErrorMessage = json.message
+                }
+                return
               }
 
               // Handle content chunks
               // JSON parsing preserves newlines correctly (e.g., "hello\nworld" becomes a real newline)
               if (json.token) {
+                receivedContent = true
                 onChunk(json.token)  // Newlines preserved from backend JSON
               } else if (json.content) {
+                receivedContent = true
                 onChunk(json.content)  // Newlines preserved from backend JSON
               } else if (json.type === "content") {
                 // Some backends send { type: "content", data: "..." }
+                receivedContent = true
                 onChunk(json.data || json.text || "")
               }
               // Ignore other JSON messages that don't have recognizable content
             } catch {
               // Not JSON, treat as raw text (this is the LLM response)
+              receivedContent = true
               onChunk(cleanText)
             }
           }
@@ -174,10 +196,16 @@ export async function queryStream(
           // might send raw text for LLM chunks
           const cleanLine = line.replace(/<!-- RAG_SOURCES:.*? -->/g, "").trim()
           if (cleanLine) {
+            receivedContent = true
             onChunk(cleanLine)
           }
         }
-      }
+    }
+
+    // Stream ended with no content: a legitimate outcome ("no relevant
+    // documents"), not an error state. Show it as the answer.
+    if (!receivedContent && statusErrorMessage) {
+      onChunk(statusErrorMessage)
     }
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') {

@@ -10,7 +10,7 @@ export interface UploadFileRequest {
   llm_model?: string
   chunk_size?: number
   chunk_overlap?: number
-  chunking_strategy?: "semantic" | "recursive" | "markdown"
+  chunking_strategy?: "semantic" | "recursive" | "markdown" | "smart"
   embedding_model?: string
   embedding_provider?: "ollama" | "huggingface" | "auto"
   use_ollama_embedding?: boolean
@@ -58,7 +58,7 @@ export interface IngestUrlRequest {
   llm_model?: string
   chunk_size?: number
   chunk_overlap?: number
-  chunking_strategy?: "semantic" | "recursive" | "markdown"
+  chunking_strategy?: "semantic" | "recursive" | "markdown" | "smart"
   embedding_model?: string
   embedding_provider?: "ollama" | "huggingface" | "auto"
   use_ollama_embedding?: boolean
@@ -99,7 +99,7 @@ export interface IngestFolderRequest {
   recursive?: boolean
   chunk_size?: number
   chunk_overlap?: number
-  chunking_strategy?: "semantic" | "recursive" | "markdown"
+  chunking_strategy?: "semantic" | "recursive" | "markdown" | "smart"
 }
 
 export async function ingestFolder(
@@ -113,8 +113,8 @@ export async function ingestFolder(
       collection_title: request.collection_title,
       collection_id: request.collection_id,
       recursive: request.recursive ?? true,
-      chunk_size: request.chunk_size ?? 1000,
-      chunk_overlap: request.chunk_overlap ?? 200,
+      chunk_size: request.chunk_size ?? 450,
+      chunk_overlap: request.chunk_overlap ?? 80,
       chunking_strategy: request.chunking_strategy ?? "semantic",
     }),
   })

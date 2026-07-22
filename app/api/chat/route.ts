@@ -281,33 +281,31 @@ export async function POST(req: Request) {
 
             const decoder = new TextDecoder()
             let buffer = ""
+            // See lib/api.ts: the "no relevant documents" outcome arrives as a
+            // status event with status:"error", normally followed by a plain
+            // text tail. Keep the message as a fallback answer.
+            let statusErrorMessage: string | null = null
 
-            while (true) {
-              const { done, value } = await reader.read()
-              if (done) break
-
-              buffer += decoder.decode(value, { stream: true })
-
-              const lines = buffer.split("\n")
-              buffer = lines.pop() || ""
-
-              for (const line of lines) {
-                if (!line.trim()) continue
+            const processLine = (line: string) => {
+                if (!line.trim()) return
 
                 if (line.startsWith("data: ")) {
                   const data = line.slice(6).trim()
-                  if (!data || data === "[DONE]") continue
+                  if (!data || data === "[DONE]") return
 
                   try {
                     const json = JSON.parse(data)
 
                     if (json.type === "sources") {
                       ragSources = json.sources || []
-                      continue
+                      return
                     }
 
                     if (json.type === "status") {
-                      continue
+                      if (json.status === "error" && json.message) {
+                        statusErrorMessage = json.message
+                      }
+                      return
                     }
 
                     if (json.token) {
@@ -328,7 +326,32 @@ export async function POST(req: Request) {
                   fullAnswer += line
                   controller.enqueue(encoder.encode(`0:${JSON.stringify(line)}\n`))
                 }
+            }
+
+            while (true) {
+              const { done, value } = await reader.read()
+              if (done) break
+
+              buffer += decoder.decode(value, { stream: true })
+
+              const lines = buffer.split("\n")
+              buffer = lines.pop() || ""
+
+              for (const line of lines) {
+                processLine(line)
               }
+            }
+
+            // The stream's last line often lacks a trailing newline — the
+            // backend's plain-text tail does — and would otherwise die in the
+            // buffer, storing an empty answer.
+            processLine(buffer)
+
+            // Nothing streamed: surface the outcome message instead of
+            // storing and showing an empty assistant reply.
+            if (!fullAnswer.trim() && statusErrorMessage) {
+              fullAnswer = statusErrorMessage
+              controller.enqueue(encoder.encode(`0:${JSON.stringify(statusErrorMessage)}\n`))
             }
 
             if (ragSources.length > 0) {

@@ -27,8 +27,8 @@ describe("isSupportedFolderFile", () => {
 })
 
 describe("resolveChunkingStrategy", () => {
-  it("maps the unsupported 'smart' strategy to 'semantic'", () => {
-    expect(resolveChunkingStrategy("smart")).toBe("semantic")
+  it("forwards 'smart' as-is now that every ingestion route accepts it", () => {
+    expect(resolveChunkingStrategy("smart")).toBe("smart")
   })
 
   it("passes supported strategies through unchanged", () => {
