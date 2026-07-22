@@ -146,22 +146,61 @@ export function IngestionTab() {
           </p>
         </div>
 
+        {/* Chunking Strategy */}
+        <div className="space-y-3 p-5 rounded-xl border bg-card/50">
+          <Label className="text-sm font-medium">Chunking Strategy</Label>
+          <Select
+            value={settings.ingestion.chunkingStrategy}
+            onValueChange={(value) =>
+              updateIngestionSettings({
+                chunkingStrategy: value as typeof settings.ingestion.chunkingStrategy,
+              })
+            }
+          >
+            <SelectTrigger className="h-10 text-sm">
+              <SelectValue placeholder="Select strategy" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="smart">Smart (backend picks per document)</SelectItem>
+              <SelectItem value="semantic">Semantic (topic boundaries)</SelectItem>
+              <SelectItem value="recursive">Recursive (fixed-size splits)</SelectItem>
+              <SelectItem value="markdown">Markdown (heading-aware)</SelectItem>
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            Applies to every ingestion route: file, folder, URL and async uploads.
+          </p>
+        </div>
+
         {/* Chunk Size */}
         <div className="space-y-3 p-5 rounded-xl border bg-card/50">
           <div className="flex justify-between items-center">
             <Label className="text-sm font-medium">Target Chunk Size (tokens)</Label>
-            <Badge variant="secondary" className="tabular-nums">
+            <Badge
+              variant={settings.ingestion.chunkSize > 512 ? "destructive" : "secondary"}
+              className="tabular-nums"
+            >
               {settings.ingestion.chunkSize}
             </Badge>
           </div>
           <Slider
             value={[settings.ingestion.chunkSize]}
             onValueChange={([value]) => updateIngestionSettings({ chunkSize: value })}
-            min={200}
+            min={100}
             max={2000}
-            step={100}
+            step={50}
           />
-          <p className="text-xs text-muted-foreground">Target chunk size in tokens</p>
+          <p className="text-xs text-muted-foreground">
+            In tokens. Stay under the embedding model&apos;s window (512 for
+            e5-large): anything past it is cut off before embedding and becomes
+            invisible to retrieval.
+          </p>
+          {settings.ingestion.chunkSize > 512 && (
+            <p className="text-xs font-medium text-amber-600 dark:text-amber-500">
+              ⚠ Above the 512-token embedding window — the end of every chunk
+              will not be searchable.
+            </p>
+          )}
         </div>
 
         {/* Min/Max Chunk Size */}
@@ -212,7 +251,7 @@ export function IngestionTab() {
             onValueChange={([value]) => updateIngestionSettings({ chunkOverlap: value })}
             min={0}
             max={500}
-            step={50}
+            step={10}
           />
           <p className="text-xs text-muted-foreground">Overlap between consecutive chunks</p>
         </div>

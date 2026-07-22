@@ -84,8 +84,11 @@ export const DEFAULT_RETRIEVAL_SETTINGS: RetrievalSettings = {
 
 export const DEFAULT_INGESTION_SETTINGS: IngestionSettings = {
   chunkingStrategy: "smart",
-  chunkSize: 1000,
-  chunkOverlap: 200,
+  // In tokens. Kept under the embedding model's window (512 for
+  // multilingual-e5-large): past it, the end of every chunk was embedded as
+  // nothing and invisible to retrieval. Matches the backend defaults.
+  chunkSize: 450,
+  chunkOverlap: 80,
   embeddingModel: "BAAI/bge-large-en-v1.5",
   useOllamaEmbedding: false,
   useHybridEmbedding: false,

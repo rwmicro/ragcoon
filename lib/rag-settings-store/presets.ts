@@ -73,26 +73,31 @@ export const INGESTION_PRESETS: Record<
 > = {
   // The shipped defaults ("smart" resolves to semantic at upload time).
   auto: pickIngestionDefaults("chunkingStrategy", "chunkSize", "chunkOverlap"),
+  // Every size below stays under the embedding model's 512-token window
+  // (multilingual-e5-large): past it the tail of each chunk is truncated
+  // before embedding and becomes invisible to retrieval. "Bigger chunks for
+  // more context" is a trap beyond that point.
+  //
   // Markdown/docs sites: heading-aware splitting keeps sections intact, and
   // sections are short enough that smaller chunks stay coherent.
   documentation: {
     chunkingStrategy: "markdown",
-    chunkSize: 800,
-    chunkOverlap: 150,
+    chunkSize: 400,
+    chunkOverlap: 80,
   },
-  // Long PDFs (papers, reports): bigger chunks preserve argumentative context,
-  // more overlap survives mid-paragraph page breaks.
+  // Long PDFs (papers, reports): the largest chunks that still fit the
+  // embedder window, with generous overlap to survive mid-paragraph breaks.
   "long-documents": {
     chunkingStrategy: "semantic",
-    chunkSize: 1200,
-    chunkOverlap: 250,
+    chunkSize: 500,
+    chunkOverlap: 100,
   },
   // Short notes: small recursive chunks — semantic grouping has little to work
   // with when documents are a paragraph long.
   notes: {
     chunkingStrategy: "recursive",
-    chunkSize: 500,
-    chunkOverlap: 100,
+    chunkSize: 250,
+    chunkOverlap: 50,
   },
 }
 

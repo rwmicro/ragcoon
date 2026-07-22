@@ -27,7 +27,7 @@ export type IngestOptions = Partial<{
   llm_model: string
   chunk_size: number
   chunk_overlap: number
-  chunking_strategy: "semantic" | "recursive" | "markdown"
+  chunking_strategy: "semantic" | "recursive" | "markdown" | "smart"
   embedding_model: string
   embedding_provider: "ollama" | "huggingface" | "auto"
   use_ollama_embedding: boolean
