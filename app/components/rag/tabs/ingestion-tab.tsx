@@ -18,10 +18,47 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
-import { GearSix, CaretDown } from "@phosphor-icons/react"
+import { GearSix, CaretDown, MagicWand, BookOpenText, FileText, Notepad } from "@phosphor-icons/react"
+import {
+  INGESTION_PRESETS,
+  matchPreset,
+  type IngestionPresetId,
+} from "@/lib/rag-settings-store/presets"
+import { PresetCards, type PresetCardOption } from "../preset-cards"
 import { cn } from "@/lib/utils"
 import { EmbeddingModelSelector } from "../embedding-model-selector"
 import { useRagDashboard } from "../rag-dashboard-context"
+
+const INGESTION_PRESET_CARDS: PresetCardOption[] = [
+  {
+    id: "auto",
+    icon: MagicWand,
+    iconClassName: "bg-blue-500/10 text-blue-500",
+    title: "Auto",
+    description: "Semantic chunking, medium size. The defaults.",
+  },
+  {
+    id: "documentation",
+    icon: BookOpenText,
+    iconClassName: "bg-emerald-500/10 text-emerald-500",
+    title: "Documentation",
+    description: "Heading-aware splitting for Markdown and docs.",
+  },
+  {
+    id: "long-documents",
+    icon: FileText,
+    iconClassName: "bg-violet-500/10 text-violet-500",
+    title: "Long documents",
+    description: "Bigger chunks and overlap for papers and reports.",
+  },
+  {
+    id: "notes",
+    icon: Notepad,
+    iconClassName: "bg-amber-500/10 text-amber-500",
+    title: "Short notes",
+    description: "Small chunks for snippets and short pages.",
+  },
+]
 
 export function IngestionTab() {
   const {
@@ -41,6 +78,16 @@ export function IngestionTab() {
           Configuration for document processing and indexing
         </p>
       </div>
+
+      {/* Applies to the NEXT upload: the uploader reads these settings at
+          ingestion time, so already-indexed collections are untouched. */}
+      <PresetCards
+        options={INGESTION_PRESET_CARDS}
+        activeId={matchPreset(INGESTION_PRESETS, settings.ingestion)}
+        onSelect={(id) =>
+          updateIngestionSettings(INGESTION_PRESETS[id as IngestionPresetId])
+        }
+      />
 
       <div className="grid gap-6">
         {/* Embedding Model */}
