@@ -10,10 +10,13 @@ import { useUserPreferences } from "@/lib/user-preference-store/provider"
 import { useFeedbackStore } from "@/lib/feedback-store"
 import { cn } from "@/lib/utils"
 import type { Message as MessageAISDK } from "@ai-sdk/react"
-import { ArrowClockwise, Check, Copy, SpeakerHigh, Stop, Database, X, CaretDown, CaretRight, ThumbsUp, ThumbsDown, Warning, Lightbulb } from "@phosphor-icons/react"
+import { ArrowClockwise, Check, Copy, SpeakerHigh, Stop, Database, X, CaretDown, CaretRight, ThumbsUp, ThumbsDown, Warning, Lightbulb, PushPin } from "@phosphor-icons/react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { getSources, getWebSources } from "./get-sources"
+import { getCollection } from "@/lib/api/rag"
+import { useRAG } from "@/hooks/useRAG"
+import { useQuery } from "@tanstack/react-query"
 import { WebSourceBubbles } from "./web-source-bubbles"
 import { QuoteButton } from "./quote-button"
 import { Reasoning } from "./reasoning"
@@ -112,6 +115,18 @@ export function MessageAssistant({
   }, [attachments])
 
   const hasRagSources = ragSources.length > 0
+
+  // Pinned documents of the collection being queried: their chunks bypass
+  // retrieval (they arrive with score 1.0) and get a distinct badge below.
+  // `pinned_files` is absent on pre-feature collections — treated as empty.
+  const { activeCollectionId } = useRAG()
+  const { data: activeCollection } = useQuery({
+    queryKey: ["rag-collection", activeCollectionId],
+    queryFn: () => getCollection(activeCollectionId as string),
+    enabled: hasRagSources && !!activeCollectionId,
+    staleTime: 30_000,
+  })
+  const pinnedFiles = activeCollection?.pinned_files ?? []
 
   const [openSourceIndex, setOpenSourceIndex] = useState<number | null>(null)
   const [isSourcesOpen, setIsSourcesOpen] = useState(false)
@@ -372,8 +387,16 @@ export function MessageAssistant({
                             <span className="text-xs font-medium truncate text-foreground/90">
                               {source.filename}
                             </span>
-                            <span className={cn("text-[10px] px-1.5 py-0.5 rounded-full font-medium shrink-0", relevanceColor)}>
-                              {scorePercent}% match
+                            <span className="flex shrink-0 items-center gap-1">
+                              {pinnedFiles.includes(source.filename) && (
+                                <span className="flex items-center gap-0.5 rounded-full border border-primary/20 bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                                  <PushPin weight="fill" className="size-2.5" />
+                                  pinned
+                                </span>
+                              )}
+                              <span className={cn("text-[10px] px-1.5 py-0.5 rounded-full font-medium", relevanceColor)}>
+                                {scorePercent}% match
+                              </span>
                             </span>
                           </div>
 

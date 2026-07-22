@@ -23,6 +23,7 @@ import { CircleNotch, Check, Database, ChatTeardropText } from "@phosphor-icons/
 import { toast } from "sonner"
 import { updateCollection, getCollection, type RAGCollection } from "@/lib/api/rag"
 import { Badge } from "@/components/ui/badge"
+import { CollectionDocuments } from "./collection-documents"
 
 interface DialogEditCollectionProps {
   isOpen: boolean
@@ -135,6 +136,11 @@ export function DialogEditCollection({
                 </Badge>
               </div>
             </div>
+
+            <CollectionDocuments
+              collection={collection}
+              onCollectionChange={setCollection}
+            />
 
             {/* LLM Model */}
             <div className="space-y-2">
