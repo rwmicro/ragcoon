@@ -1,6 +1,7 @@
 "use client"
 
-import { useRef, useEffect, useState } from "react"
+import { useRef, useEffect } from "react"
+import { useMounted } from "@/hooks/use-mounted"
 
 interface LiveWaveformProps {
   active?: boolean
@@ -36,12 +37,7 @@ export function LiveWaveform({
   const mediaStreamRef = useRef<MediaStream | null>(null)
   const historyRef = useRef<number[]>([])
   const processingAnimationRef = useRef(0)
-  const [isMounted, setIsMounted] = useState(false)
-
-  // Ensure component is mounted on client
-  useEffect(() => {
-    setIsMounted(true)
-  }, [])
+  const isMounted = useMounted()
 
   useEffect(() => {
     if (!canvasRef.current || !isMounted) return

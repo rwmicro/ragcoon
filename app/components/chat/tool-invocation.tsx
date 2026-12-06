@@ -1,7 +1,7 @@
 "use client"
 
 import { cn } from "@/lib/utils"
-import type { ToolInvocationUIPart } from "@ai-sdk/ui-utils"
+import type { ToolInvocationUIPart } from "@/app/types/message"
 import {
   CaretDown,
   CheckCircle,
@@ -216,26 +216,29 @@ function SingleToolCard({
   const isWebSearch = toolName === "web_search"
 
   // Parse the result JSON if available
-  const { parsedResult, parseError } = useMemo(() => {
+  const { parsedResult, parseError } = useMemo((): {
+    parsedResult: unknown
+    parseError: string | null
+  } => {
     if (!isCompleted || !result) return { parsedResult: null, parseError: null }
 
     try {
-      if (Array.isArray(result))
-        return { parsedResult: result, parseError: null }
+      if (Array.isArray(result)) return { parsedResult: result, parseError: null }
 
       if (
         typeof result === "object" &&
         result !== null &&
         "content" in result
       ) {
-        const textContent = result.content?.find(
-          (item: { type: string }) => item.type === "text"
-        )
+        const content = (result as {
+          content?: Array<{ type?: string; text?: string }>
+        }).content
+        const textContent = content?.find((item) => item.type === "text")
         if (!textContent?.text) return { parsedResult: null, parseError: null }
 
         try {
           return {
-            parsedResult: JSON.parse(textContent.text),
+            parsedResult: JSON.parse(textContent.text) as unknown,
             parseError: null,
           }
         } catch {
@@ -275,16 +278,21 @@ function SingleToolCard({
 
     // Handle array of items with url, title, and snippet (like search results)
     if (Array.isArray(parsedResult) && parsedResult.length > 0) {
+      const items = parsedResult as Array<{
+        url: string
+        title: string
+        snippet?: string
+      }>
       // Check if items look like search results
       if (
-        parsedResult[0] &&
-        typeof parsedResult[0] === "object" &&
-        "url" in parsedResult[0] &&
-        "title" in parsedResult[0]
+        items[0] &&
+        typeof items[0] === "object" &&
+        "url" in items[0] &&
+        "title" in items[0]
       ) {
         return (
           <div className="space-y-3">
-            {parsedResult.map(
+            {items.map(
               (
                 item: { url: string; title: string; snippet?: string },
                 index: number

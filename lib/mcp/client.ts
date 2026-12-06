@@ -1,9 +1,10 @@
-import { experimental_createMCPClient } from "ai"
-import { Experimental_StdioMCPTransport } from "ai/mcp-stdio"
+import { createMCPClient, type MCPClient } from "@ai-sdk/mcp"
+import { StdioMCPTransport } from "@ai-sdk/mcp/mcp-stdio"
+import type { ToolSet } from "ai"
 import { readMCPConfig, type MCPServerConfig } from "./config"
 import { logger } from "@/lib/logger"
 
-let cachedTools: Record<string, unknown> | null = null
+let cachedTools: ToolSet | null = null
 let cacheExpiresAt = 0
 const CACHE_TTL_MS = 60_000
 
@@ -12,12 +13,16 @@ export function invalidateMCPToolsCache() {
   cacheExpiresAt = 0
 }
 
-async function createTransport(serverConfig: MCPServerConfig) {
+/**
+ * Only the stdio transport needs hand-construction; the HTTP and SSE ones are
+ * described declaratively and built by `@ai-sdk/mcp` itself.
+ */
+function createTransportConfig(serverConfig: MCPServerConfig) {
   const transportType = serverConfig.transport ?? "stdio"
 
   if (transportType === "stdio") {
     if (!serverConfig.command) throw new Error("stdio transport requires a command")
-    return new Experimental_StdioMCPTransport({
+    return new StdioMCPTransport({
       command: serverConfig.command,
       args: serverConfig.args ?? [],
       env: serverConfig.env,
@@ -25,29 +30,15 @@ async function createTransport(serverConfig: MCPServerConfig) {
   }
 
   if (!serverConfig.url) throw new Error(`${transportType} transport requires a url`)
-  const url = new URL(serverConfig.url)
-  const requestInit: RequestInit | undefined = serverConfig.headers
-    ? { headers: serverConfig.headers }
-    : undefined
 
-  if (transportType === "http") {
-    const { StreamableHTTPClientTransport } = await import(
-      "@modelcontextprotocol/sdk/client/streamableHttp.js"
-    )
-    return new StreamableHTTPClientTransport(url, requestInit ? { requestInit } : undefined)
-  }
-
-  if (transportType === "sse") {
-    const { SSEClientTransport } = await import(
-      "@modelcontextprotocol/sdk/client/sse.js"
-    )
-    return new SSEClientTransport(url, requestInit ? { requestInit } : undefined)
-  }
-
-  throw new Error(`Unsupported MCP transport: ${transportType}`)
+  return {
+    type: transportType,
+    url: serverConfig.url,
+    ...(serverConfig.headers ? { headers: serverConfig.headers } : {}),
+  } as const
 }
 
-export async function getMCPTools(): Promise<Record<string, unknown>> {
+export async function getMCPTools(): Promise<ToolSet> {
   if (cachedTools && Date.now() < cacheExpiresAt) {
     return cachedTools
   }
@@ -63,14 +54,15 @@ export async function getMCPTools(): Promise<Record<string, unknown>> {
     return cachedTools
   }
 
-  const allTools: Record<string, unknown> = {}
-  const clients: Awaited<ReturnType<typeof experimental_createMCPClient>>[] = []
+  const allTools: ToolSet = {}
+  const clients: MCPClient[] = []
 
   await Promise.all(
     enabledServers.map(async ([name, serverConfig]) => {
       try {
-        const transport = await createTransport(serverConfig)
-        const client = await experimental_createMCPClient({ transport })
+        const client = await createMCPClient({
+          transport: createTransportConfig(serverConfig),
+        })
         clients.push(client)
         const tools = await client.tools()
         Object.assign(allTools, tools)
@@ -83,7 +75,7 @@ export async function getMCPTools(): Promise<Record<string, unknown>> {
   // Close all clients after collecting their tools
   await Promise.all(
     clients.map(client =>
-      (client as { close?: () => Promise<void> }).close?.().catch((err: unknown) =>
+      client.close().catch((err: unknown) =>
         logger.warn({ err }, "[MCP] error closing client")
       )
     )

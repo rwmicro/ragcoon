@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server"
+import { connection, NextResponse } from "next/server"
 import {
   APP_NAME,
   APP_DOMAIN,
@@ -7,6 +7,10 @@ import {
 } from "@/lib/config"
 
 export async function GET() {
+  // Runtime env: without this, Cache Components would prerender the route and
+  // freeze config values at build time.
+  await connection()
+
   const config = {
     appName: APP_NAME,
     appDomain: APP_DOMAIN,

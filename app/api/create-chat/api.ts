@@ -1,4 +1,3 @@
-import { validateUserIdentity } from "@/lib/server/api"
 import { getDb } from '@/lib/db'
 import { logger } from '@/lib/logger'
 
@@ -6,7 +5,6 @@ type CreateChatInput = {
   userId: string
   title?: string
   model: string
-  isAuthenticated: boolean
   projectId?: string
 }
 
@@ -14,7 +12,6 @@ export async function createChatInDb({
   userId,
   title,
   model,
-  isAuthenticated,
   projectId,
 }: CreateChatInput) {
   const chatId = crypto.randomUUID()

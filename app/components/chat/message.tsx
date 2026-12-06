@@ -1,9 +1,7 @@
-import { Message as MessageType } from "@ai-sdk/react"
-import React, { memo, useMemo, useState, useEffect, useRef } from "react"
+import type { Message as MessageType } from "@/app/types/message"
+import React, { memo, useState, useEffect, useRef } from "react"
 import { MessageAssistant } from "./message-assistant"
 import { MessageUser } from "./message-user"
-import type { JSONValue } from "ai"
-import { isRagSourcesItem } from "./stream-data"
 
 type MessageProps = {
   variant: MessageType["role"]
@@ -19,8 +17,6 @@ type MessageProps = {
   status?: "streaming" | "ready" | "submitted" | "error"
   className?: string
   onQuote?: (text: string, messageId: string) => void
-  currentModel?: string
-  streamData?: JSONValue[]
   chatId?: string | null
 }
 
@@ -38,8 +34,6 @@ export const Message = memo(function Message({
   status,
   className,
   onQuote,
-  currentModel,
-  streamData,
   chatId,
 }: MessageProps) {
   const [copied, setCopied] = useState(false)
@@ -71,7 +65,6 @@ export const Message = memo(function Message({
       <MessageUser
         copied={copied}
         copyToClipboard={copyToClipboard}
-        onReload={onReload}
         onEdit={onEdit}
         onDelete={onDelete}
         id={id}
@@ -84,32 +77,6 @@ export const Message = memo(function Message({
     )
   }
 
-  // eslint-disable-next-line react-hooks/rules-of-hooks
-  const ragModelName = useMemo(
-    () => currentModel?.startsWith('rag:') ? currentModel.replace('rag:', '') : undefined,
-    [currentModel]
-  )
-
-  // eslint-disable-next-line react-hooks/rules-of-hooks
-  const enhancedAttachments = useMemo(() => {
-    const base = attachments || []
-    if (!streamData || !Array.isArray(streamData)) return base
-
-    const extras: typeof base = []
-
-    const ragSourcesData = streamData.find(isRagSourcesItem)
-    if (ragSourcesData) {
-      const sourcesBase64 = Buffer.from(JSON.stringify(ragSourcesData.sources)).toString('base64')
-      extras.push({
-        name: '__rag_sources__',
-        contentType: 'application/json',
-        url: `data:application/json;base64,${sourcesBase64}`,
-      })
-    }
-
-    return extras.length > 0 ? [...base, ...extras] : base
-  }, [attachments, streamData])
-
   if (variant === "assistant") {
     return (
       <MessageAssistant
@@ -117,14 +84,12 @@ export const Message = memo(function Message({
         copyToClipboard={copyToClipboard}
         onReload={onReload}
         isLast={isLast}
-        hasScrollAnchor={hasScrollAnchor}
         parts={parts}
         status={status}
         className={className}
         messageId={id}
         onQuote={onQuote}
-        attachments={enhancedAttachments}
-        ragModelName={ragModelName}
+        attachments={attachments}
         chatId={chatId || undefined}
       >
         {children}

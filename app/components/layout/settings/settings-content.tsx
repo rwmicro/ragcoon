@@ -10,7 +10,6 @@ import {
   PlugsConnectedIcon,
   XIcon,
   Microphone,
-  Database,
   ListBullets,
   Plugs,
 } from "@phosphor-icons/react"

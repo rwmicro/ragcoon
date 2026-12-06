@@ -1,5 +1,3 @@
-import type { AISettings } from "@/lib/ai-settings-store/provider"
-
 /**
  * Pure helpers extracted from `use-chat-core`.
  *
@@ -7,46 +5,6 @@ import type { AISettings } from "@/lib/ai-settings-store/provider"
  * data-shuffling. The data-shuffling is what benefits from tests, so it lives
  * here where it can be exercised without mounting a chat.
  */
-
-/**
- * Fold the advanced AI settings into the RAG settings sent to the backend.
- *
- * The two stores use different naming conventions — camelCase in the UI store,
- * snake_case in the backend payload — so this is where they are reconciled.
- */
-export function mergeRagSettings<T extends object>(
-  ragSettings: T,
-  aiSettings: AISettings
-) {
-  return {
-    ...ragSettings,
-    // Graph RAG
-    use_graph_rag: aiSettings.enableGraphRAG,
-    graph_expansion_depth: aiSettings.graphExpansionDepth,
-    graph_alpha: aiSettings.graphAlpha,
-    // HyDE / multi-query
-    use_hyde: aiSettings.enableHyDE,
-    hyde_fusion: aiSettings.hydeFusion,
-    num_hypothetical_docs: aiSettings.numHypotheticalDocs,
-    use_multi_query: aiSettings.enableMultiQuery,
-    num_query_variations: aiSettings.numQueryVariations,
-    // Multilingual
-    enable_multilingual: aiSettings.enableMultilingual,
-    query_language: aiSettings.queryLanguage,
-    use_multilingual_embeddings: aiSettings.useMultilingualEmbeddings,
-    use_multilingual_bm25: aiSettings.useMultilingualBM25,
-    use_multilingual_hyde: aiSettings.useMultilingualHyDE,
-    use_multilingual_classifier: aiSettings.useMultilingualClassifier,
-    detect_language: aiSettings.detectLanguage,
-    // Advanced retrieval
-    enable_multi_hop: aiSettings.enableMultiHop,
-    max_hops: aiSettings.maxHops,
-    enable_contrastive: aiSettings.enableContrastive,
-    enable_mmr: aiSettings.enableMMR,
-    mmr_lambda: aiSettings.mmrLambda,
-    enable_adaptive_alpha: aiSettings.enableAdaptiveAlpha,
-  }
-}
 
 /**
  * Drop `experimental_attachments` before handing messages to the AI SDK.
@@ -58,9 +16,8 @@ export function stripAttachments<T extends { id: string }>(
   messages: T[]
 ): Omit<T, "experimental_attachments">[] {
   return messages.map((msg) => {
-    const { experimental_attachments, ...rest } = msg as T & {
-      experimental_attachments?: unknown
-    }
+    const rest = { ...msg } as T & { experimental_attachments?: unknown }
+    delete rest.experimental_attachments
     return rest
   })
 }

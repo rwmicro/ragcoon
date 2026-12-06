@@ -87,7 +87,7 @@ async function migrateDatabase() {
     try {
       await db.exec(`CREATE INDEX IF NOT EXISTS idx_messages_group_id ON messages(message_group_id)`)
       console.log('   ✓ Index on message_group_id created')
-    } catch (e) {
+    } catch {
       console.log('   ℹ️  Index already exists or not needed')
     }
 

@@ -50,6 +50,10 @@ next-env.d.ts
 # RAG models storage
 .rag_models.json
 
+# MCP servers config (may contain commands, env vars and auth headers)
+mcp-servers.json
+!mcp-servers.example.json
+
 # bun
 bun.lockb
 bun.lock

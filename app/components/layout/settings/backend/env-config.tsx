@@ -69,17 +69,14 @@ export function EnvConfigPanel() {
   const [originalConfig, setOriginalConfig] = useState<EnvConfig>({})
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
-  const [hasChanges, setHasChanges] = useState(false)
   const [backendStatus, setBackendStatus] = useState<"checking" | "available" | "unavailable">("checking")
   // Resolved server-side and reported by the proxy on failure: the browser
   // talks to /api/rag and never learns the real backend address on its own.
   const [backendUrl, setBackendUrl] = useState<string | undefined>()
 
-  useEffect(() => {
-    // Check if there are changes
-    const changed = JSON.stringify(config) !== JSON.stringify(originalConfig)
-    setHasChanges(changed)
-  }, [config, originalConfig])
+  // Derived, not state: recomputing on render is cheaper than an effect that
+  // writes a boolean back into state on every keystroke.
+  const hasChanges = JSON.stringify(config) !== JSON.stringify(originalConfig)
 
   const loadConfig = async () => {
     setIsLoading(true)
@@ -108,6 +105,7 @@ export function EnvConfigPanel() {
 
   // Declared after loadConfig so the compiler can follow the call.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch on mount
     loadConfig()
   }, [])
 

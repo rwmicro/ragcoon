@@ -1,13 +1,12 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback } from "react"
 import { Label } from "@/components/ui/label"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { SpeakerHigh, CheckCircle, Warning } from "@phosphor-icons/react"
-import { cn } from "@/lib/utils"
 import { getVoiceApiUrl } from "@/lib/voice-config"
 
 interface TTSProvider {
@@ -77,11 +76,12 @@ export function TTSProviderSelector({
   useEffect(() => {
     const saved = localStorage.getItem("f5ModelVariant")
     if (saved) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- hydration from localStorage
       setF5ModelVariant(saved)
     }
   }, [])
 
-  const fetchProviders = async () => {
+  const fetchProviders = useCallback(async () => {
     try {
       setIsLoading(true)
       setError(null)
@@ -109,14 +109,15 @@ export function TTSProviderSelector({
     } finally {
       setIsLoading(false)
     }
-  }
+  }, [apiUrl])
 
   // Declared after fetchProviders so the compiler can follow the call.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch on mount
     fetchProviders()
-  }, [apiUrl])
+  }, [fetchProviders])
 
-  const fetchVoices = async (language?: string) => {
+  const fetchVoices = useCallback(async (language?: string) => {
     try {
       const url = language
         ? `${apiUrl}/api/voice/tts/voices?language=${language}`
@@ -139,14 +140,15 @@ export function TTSProviderSelector({
     } catch (error) {
       console.error("Error fetching voices:", error)
     }
-  }
+  }, [apiUrl])
 
   // Declared after fetchVoices so the compiler can follow the call.
   useEffect(() => {
     if (isConnected) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch voice list when provider/language changes
       fetchVoices(selectedLanguage)
     }
-  }, [currentProvider, selectedLanguage, isConnected])
+  }, [currentProvider, selectedLanguage, isConnected, fetchVoices])
 
   const switchProvider = async (providerId: string) => {
     try {

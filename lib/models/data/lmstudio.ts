@@ -192,7 +192,7 @@ async function detectLMStudioModels(): Promise<ModelConfig[]> {
         modelPage: "https://lmstudio.ai",
         icon,
         apiSdk: (apiKey?: string) =>
-          openproviders(modelId as string, undefined, apiKey, "lmstudio"),
+          openproviders(modelId as string, apiKey, "lmstudio"),
       }
     })
   } catch (error) {

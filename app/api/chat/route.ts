@@ -3,8 +3,18 @@ import { getAllModels } from "@/lib/models"
 import { getMCPTools } from "@/lib/mcp/client"
 import { getRagApiUrl } from "@/lib/server-config"
 import { pageReaderTools, webSearchTools } from "@/lib/tools/web-search"
-import { Attachment } from "@ai-sdk/ui-utils"
-import { extractReasoningMiddleware, Message as MessageAISDK, streamText, ToolSet, wrapLanguageModel } from "ai"
+import {
+  convertToModelMessages,
+  createUIMessageStream,
+  createUIMessageStreamResponse,
+  extractReasoningMiddleware,
+  stepCountIs,
+  streamText,
+  toUIMessageStream,
+  wrapLanguageModel,
+  type ToolSet,
+  type UIMessage,
+} from "ai"
 import {
   logUserMessage,
   storeAssistantMessage,
@@ -12,12 +22,15 @@ import {
 } from "./api"
 import { createErrorResponse, extractErrorMessage } from "./utils"
 import { logger } from "@/lib/logger"
-import { extractMessageText, type MessageContent, type MessageContentPart } from "@/lib/message-content"
+import { requireLocalRequest } from "@/lib/local-only"
+import { buildRagQueryPayload, type RagSettingsInput } from "@/lib/rag-settings-store/payload"
+import { uiMessageText, uiMessageToMessage } from "@/lib/ai-message-adapter"
+import type { Attachment } from "@/lib/file-handling"
 
 export const maxDuration = 60
 
 type ChatRequest = {
-  messages: MessageAISDK[]
+  messages: UIMessage[]
   chatId: string
   userId: string
   model: string
@@ -25,6 +38,12 @@ type ChatRequest = {
   systemPrompt: string
   enableSearch: boolean
   message_group_id?: string
+  /** Attachments of the message being sent, kept out of the SDK message parts. */
+  attachments?: Attachment[]
+  /** When set, the request goes through the RAG backend even for non-`rag:` models. */
+  ragCollectionId?: string | null
+  /** Persisted RAG dashboard settings, used to build the backend query payload. */
+  ragSettings?: RagSettingsInput
   // AI Settings (optional)
   aiSettings?: {
     // LLM generation
@@ -67,6 +86,9 @@ type ChatRequest = {
 }
 
 export async function POST(req: Request) {
+  const denied = requireLocalRequest(req)
+  if (denied) return denied
+
   // Rate limiting (disabled for local-only usage)
   // Enable by setting ENABLE_RATE_LIMITING=true in .env
   if (process.env.ENABLE_RATE_LIMITING === 'true') {
@@ -82,7 +104,7 @@ export async function POST(req: Request) {
 
   try {
     const {
-      messages: rawMessages,
+      messages: uiMessages,
       chatId,
       userId,
       model,
@@ -90,48 +112,18 @@ export async function POST(req: Request) {
       systemPrompt,
       enableSearch,
       message_group_id,
+      attachments,
+      ragCollectionId,
+      ragSettings,
       aiSettings,
     } = (await req.json()) as ChatRequest
 
-    if (!rawMessages || !chatId || !userId) {
+    if (!Array.isArray(uiMessages) || uiMessages.length === 0 || !chatId || !userId) {
       return new Response(
         JSON.stringify({ error: "Error, missing information" }),
         { status: 400 }
       )
     }
-
-    // Clean all messages upfront to remove any tool_result parts that might cause issues
-    // This is critical because the AI SDK validation is very strict
-    const messages = rawMessages.map(msg => {
-      if (typeof msg.content === 'string') {
-        return msg
-      }
-
-      if (Array.isArray(msg.content)) {
-        const cleanedParts = (msg.content as MessageContentPart[]).filter((part) => {
-          // Completely remove tool_result parts - they often cause validation errors
-          if (part.type === 'tool_result') {
-            return false
-          }
-          return true
-        })
-
-        // If no parts remain, convert to empty string
-        if (cleanedParts.length === 0) {
-          return {
-            ...msg,
-            content: ''
-          }
-        }
-
-        return {
-          ...msg,
-          content: cleanedParts
-        }
-      }
-
-      return msg
-    })
 
     const validation = await validateAndTrackUsage({
       userId,
@@ -139,8 +131,8 @@ export async function POST(req: Request) {
       isAuthenticated,
     })
 
-    const userMessage = messages[messages.length - 1]
-    const contentStr = extractMessageText(userMessage.content as MessageContent)
+    const userMessage = uiMessages[uiMessages.length - 1]
+    const contentStr = uiMessageText(userMessage)
 
     const [allModels] = await Promise.all([
       getAllModels(),
@@ -148,8 +140,9 @@ export async function POST(req: Request) {
         validation,
         userId,
         chatId,
+        id: userMessage.id,
         content: contentStr,
-        attachments: userMessage.experimental_attachments as Attachment[],
+        attachments,
         model,
         isAuthenticated,
         message_group_id,
@@ -165,12 +158,13 @@ export async function POST(req: Request) {
 
     const RAG_API_URL = getRagApiUrl()
 
-    // RAG model handling - proxy to Python backend
-    if (modelConfig.isRAG || model.startsWith('rag:')) {
+    // RAG handling — proxy to the Python backend. A selected collection uses
+    // this same branch even when the model is a regular Ollama/LM Studio one.
+    const isRagRequest =
+      modelConfig.isRAG || model.startsWith('rag:') || Boolean(ragCollectionId)
 
-      const rawQuery = extractMessageText(userMessage.content as MessageContent)
-
-      const query = rawQuery.trim().slice(0, 10_000)
+    if (isRagRequest) {
+      const query = contentStr.trim().slice(0, 10_000)
       if (!query) {
         return new Response(
           JSON.stringify({ error: 'Empty query' }),
@@ -179,30 +173,47 @@ export async function POST(req: Request) {
       }
 
       // Extract conversation history (excluding the current user message)
-      const conversationHistory = messages.slice(0, -1).map(msg => ({
+      const conversationHistory = uiMessages.slice(0, -1).map(msg => ({
         role: msg.role,
-        content: extractMessageText(msg.content as MessageContent),
+        content: uiMessageText(msg),
       }))
 
-      // Create streaming response from Python backend
-      const encoder = new TextEncoder()
-      let fullAnswer = ''
-      // Opaque to this route: read only for length and re-serialized as-is.
-      let ragSources: unknown[] = []
+      // Bound the backend call, but let a deliberately slow local model
+      // run: the old hardcoded 60 s cut off valid answers. `llmTimeout`
+      // from the settings wins when set.
+      const ragTimeoutMs = Math.min(
+        Math.max(
+          aiSettings?.llmTimeout ??
+            Number(process.env.RAG_QUERY_TIMEOUT_MS ?? 120_000),
+          5_000
+        ),
+        600_000
+      )
 
-      const stream = new ReadableStream({
-        async start(controller) {
+      const stream = createUIMessageStream({
+        originalMessages: uiMessages,
+        onError: (error) => {
+          logger.error({ err: error }, "[RAG] error in stream")
+          return error instanceof Error ? error.message : String(error)
+        },
+        execute: async ({ writer }) => {
           let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
-          // Abort the Python fetch after 60 s (matches Next.js maxDuration)
           const ragAbort = new AbortController()
-          const ragTimeout = setTimeout(() => ragAbort.abort(), 60_000)
+          const ragTimeout = setTimeout(() => ragAbort.abort(), ragTimeoutMs)
+          const textId = 'rag-answer'
 
           try {
-            // Determine collection_id from model name or use default
-            let collectionId: string | null = null
-            if (model.startsWith('rag:')) {
-              collectionId = model.split(':')[1]
-            } else {
+            // Prefer the collection selected in the chat input; otherwise fall
+            // back to the collection encoded in a `rag:<collection>` model, and
+            // finally to the first available collection.
+            let collectionId: string | null =
+              (ragCollectionId && ragCollectionId.trim()) || null
+
+            if (!collectionId && model.startsWith('rag:')) {
+              collectionId = model.slice(model.indexOf(':') + 1) || null
+            }
+
+            if (!collectionId) {
               // Fetch available collections and use the first one
               try {
                 const collectionsResponse = await fetch(`${RAG_API_URL}/collections`, {
@@ -219,55 +230,25 @@ export async function POST(req: Request) {
               }
             }
 
+            // Single, shared payload builder: dashboard settings are honoured
+            // instead of the hardcoded top_k/rerank values this route used to
+            // send.
+            const payload = buildRagQueryPayload({
+              ragSettings,
+              aiSettings,
+              query,
+              collectionId,
+              conversationHistory,
+              systemPrompt,
+              stream: true,
+            })
+
             // Call Python backend streaming API
             const pythonResponse = await fetch(`${RAG_API_URL}/query/stream`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               signal: ragAbort.signal,
-              body: JSON.stringify({
-                query,
-                conversation_history: conversationHistory,
-                collection_id: collectionId,
-                top_k: 10,
-                use_hybrid_search: true,
-                // Multi-query
-                use_multi_query: aiSettings?.enableMultiQuery ?? false,
-                num_query_variations: aiSettings?.numQueryVariations ?? 2,
-                // Retrieval
-                use_reranking: true,
-                use_compression: false,
-                // Graph RAG
-                use_graph_rag: aiSettings?.enableGraphRAG ?? false,
-                graph_expansion_depth: aiSettings?.graphExpansionDepth ?? 1,
-                graph_alpha: aiSettings?.graphAlpha ?? 0.7,
-                // HyDE
-                use_hyde: aiSettings?.enableHyDE ?? false,
-                hyde_fusion: aiSettings?.hydeFusion ?? "rrf",
-                num_hypothetical_docs: aiSettings?.numHypotheticalDocs ?? 3,
-                use_adaptive_fusion: aiSettings?.enableAdaptiveAlpha ?? false,
-                // Advanced retrieval
-                enable_multi_hop: aiSettings?.enableMultiHop ?? false,
-                max_hops: aiSettings?.maxHops ?? 2,
-                enable_contrastive: aiSettings?.enableContrastive ?? false,
-                enable_mmr: aiSettings?.enableMMR ?? false,
-                mmr_lambda: aiSettings?.mmrLambda ?? 0.5,
-                // Multilingual
-                enable_multilingual: aiSettings?.enableMultilingual ?? false,
-                query_language: aiSettings?.queryLanguage ?? null,
-                use_multilingual_embeddings: aiSettings?.useMultilingualEmbeddings ?? false,
-                use_multilingual_bm25: aiSettings?.useMultilingualBM25 ?? false,
-                use_multilingual_hyde: aiSettings?.useMultilingualHyDE ?? false,
-                use_multilingual_classifier: aiSettings?.useMultilingualClassifier ?? false,
-                detect_language: aiSettings?.detectLanguage ?? false,
-                // LLM override
-                ...(aiSettings?.llmModelOverride && { llm_model_override: aiSettings.llmModelOverride }),
-                ...(aiSettings?.llmProvider && { llm_provider: aiSettings.llmProvider }),
-                ...(aiSettings?.llmBaseUrlOverride && { llm_base_url_override: aiSettings.llmBaseUrlOverride }),
-                ...(aiSettings?.llmTimeout && { llm_timeout: aiSettings.llmTimeout }),
-                // Generation
-                system_prompt: systemPrompt,
-                stream: true,
-              }),
+              body: JSON.stringify(payload),
             })
 
             if (!pythonResponse.ok) {
@@ -281,51 +262,61 @@ export async function POST(req: Request) {
 
             const decoder = new TextDecoder()
             let buffer = ""
-            // See lib/api.ts: the "no relevant documents" outcome arrives as a
-            // status event with status:"error", normally followed by a plain
-            // text tail. Keep the message as a fallback answer.
+            let fullAnswer = ''
+            // Opaque to this route: read only for length and re-serialized as-is.
+            let ragSources: unknown[] = []
+            // The "no relevant documents" outcome arrives as a status event with
+            // status:"error", normally followed by a plain text tail. Keep the
+            // message as a fallback answer.
             let statusErrorMessage: string | null = null
+            let textStarted = false
+
+            const emitText = (chunk: string) => {
+              if (!chunk) return
+              if (!textStarted) {
+                writer.write({ type: 'text-start', id: textId })
+                textStarted = true
+              }
+              fullAnswer += chunk
+              writer.write({ type: 'text-delta', id: textId, delta: chunk })
+            }
 
             const processLine = (line: string) => {
-                if (!line.trim()) return
+              if (!line.trim()) return
 
-                if (line.startsWith("data: ")) {
-                  const data = line.slice(6).trim()
-                  if (!data || data === "[DONE]") return
+              if (line.startsWith("data: ")) {
+                const data = line.slice(6).trim()
+                if (!data || data === "[DONE]") return
 
-                  try {
-                    const json = JSON.parse(data)
+                try {
+                  const json = JSON.parse(data)
 
-                    if (json.type === "sources") {
-                      ragSources = json.sources || []
-                      return
-                    }
-
-                    if (json.type === "status") {
-                      if (json.status === "error" && json.message) {
-                        statusErrorMessage = json.message
-                      }
-                      return
-                    }
-
-                    if (json.token) {
-                      fullAnswer += json.token
-                      controller.enqueue(encoder.encode(`0:${JSON.stringify(json.token)}\n`))
-                    } else if (json.content) {
-                      fullAnswer += json.content
-                      controller.enqueue(encoder.encode(`0:${JSON.stringify(json.content)}\n`))
-                    }
-                  } catch {
-                    // Not JSON — treat as raw text
-                    if (data.trim()) {
-                      fullAnswer += data
-                      controller.enqueue(encoder.encode(`0:${JSON.stringify(data)}\n`))
-                    }
+                  if (json.type === "sources") {
+                    ragSources = json.sources || []
+                    return
                   }
-                } else if (line.trim()) {
-                  fullAnswer += line
-                  controller.enqueue(encoder.encode(`0:${JSON.stringify(line)}\n`))
+
+                  if (json.type === "status") {
+                    if (json.status === "error" && json.message) {
+                      statusErrorMessage = json.message
+                    }
+                    return
+                  }
+
+                  if (json.token) {
+                    emitText(json.token)
+                  } else if (json.content) {
+                    emitText(json.content)
+                  }
+                } catch {
+                  // Not JSON — treat as raw text
+                  if (data.trim()) {
+                    emitText(data)
+                  }
                 }
+              } else if (line.trim()) {
+                emitText(line)
+              }
             }
 
             while (true) {
@@ -350,45 +341,56 @@ export async function POST(req: Request) {
             // Nothing streamed: surface the outcome message instead of
             // storing and showing an empty assistant reply.
             if (!fullAnswer.trim() && statusErrorMessage) {
-              fullAnswer = statusErrorMessage
-              controller.enqueue(encoder.encode(`0:${JSON.stringify(statusErrorMessage)}\n`))
+              emitText(statusErrorMessage)
+            }
+
+            if (textStarted) {
+              writer.write({ type: 'text-end', id: textId })
             }
 
             if (ragSources.length > 0) {
-              const sourcesData = JSON.stringify([{ type: 'rag_sources', sources: ragSources }])
-              controller.enqueue(encoder.encode(`2:${sourcesData}\n`))
+              writer.write({
+                type: 'data-rag_sources',
+                id: 'rag-sources',
+                data: { sources: ragSources },
+              })
             }
 
-            // Store message BEFORE closing the controller so errors can still be forwarded
+            // Persist the sources alongside the answer so they stay visible
+            // after a reload.
+            const sourcesAttachments =
+              ragSources.length > 0
+                ? [
+                    {
+                      name: '__rag_sources__',
+                      contentType: 'application/json',
+                      url: `data:application/json;base64,${Buffer.from(
+                        JSON.stringify(ragSources)
+                      ).toString('base64')}`,
+                    },
+                  ]
+                : undefined
+
             await storeAssistantMessage({
               validation,
               chatId,
-              messages: [{ role: 'assistant', content: fullAnswer }],
+              messages: [{
+                id: crypto.randomUUID(),
+                role: 'assistant',
+                content: fullAnswer,
+                ...(sourcesAttachments ? { experimental_attachments: sourcesAttachments } : {}),
+              }],
               message_group_id,
               model,
             })
-
-            controller.enqueue(encoder.encode(`d:{"finishReason":"stop"}\n`))
-            controller.close()
-          } catch (error) {
-            // Cancel the upstream reader so the Python backend stops streaming
-            await reader?.cancel().catch(() => {})
-            logger.error({ err: error }, "[RAG] error in stream")
-            const errorMsg = error instanceof Error ? error.message : String(error)
-            controller.enqueue(encoder.encode(`3:${JSON.stringify(errorMsg)}\n`))
-            controller.close()
           } finally {
             clearTimeout(ragTimeout)
+            await reader?.cancel().catch(() => {})
           }
         },
       })
 
-      return new Response(stream, {
-        headers: {
-          'Content-Type': 'text/plain; charset=utf-8',
-          'X-Vercel-AI-Data-Stream': 'v1',
-        },
-      })
+      return createUIMessageStreamResponse({ stream })
     }
 
     // Regular (non-RAG) model handling
@@ -427,9 +429,6 @@ When you do use web search:
 4. Cite sources by mentioning the website names or URLs`
     }
 
-    // Messages are already cleaned at the top of the function
-    const enhancedMessages = messages
-
     // Ollama doesn't require API keys
     const apiKey: string | undefined = undefined
 
@@ -445,42 +444,49 @@ When you do use web search:
       model: modelConfig.apiSdk(apiKey, { enableSearch: shouldEnableWebSearch }),
       middleware: extractReasoningMiddleware({ tagName: 'think' }),
     })
+    // Ignore tool calls whose result never arrived (aborted or failed step):
+    // they would otherwise throw while converting an older turn.
+    const modelMessages = await convertToModelMessages(uiMessages, {
+      ignoreIncompleteToolCalls: true,
+    })
     const result = streamText({
       model: sdkModel,
       system: effectiveSystemPrompt,
-      messages: enhancedMessages as MessageAISDK[],
-      ...(hasTools ? { tools, maxSteps: 10 } : {}),
+      messages: modelMessages,
+      ...(hasTools ? { tools, stopWhen: stepCountIs(10) } : {}),
       // Apply AI settings
       temperature: aiSettings?.temperature,
-      maxTokens: aiSettings?.maxTokens,
+      maxOutputTokens: aiSettings?.maxTokens,
       topP: aiSettings?.topP,
       frequencyPenalty: aiSettings?.frequencyPenalty,
       presencePenalty: aiSettings?.presencePenalty,
-      onError: (err: unknown) => {
-        logger.error({ err }, "streaming error occurred")
-        // Don't set streamError anymore - let the AI SDK handle it through the stream
+      onError: ({ error }) => {
+        logger.error({ err: error }, "streaming error occurred")
+        // Let the UI stream surface the error to the client.
       },
+    })
 
-      onFinish: async ({ response }) => {
+    const uiStream = toUIMessageStream({
+      stream: result.stream,
+      sendReasoning: true,
+      sendSources: true,
+      originalMessages: uiMessages,
+      onError: (error: unknown) => {
+        logger.error({ err: error }, "error forwarded to client")
+        return extractErrorMessage(error)
+      },
+      onEnd: async ({ responseMessage }) => {
         await storeAssistantMessage({
           validation,
           chatId,
-          messages:
-            response.messages as unknown as import("@/app/types/api.types").Message[],
+          messages: [uiMessageToMessage(responseMessage)],
           message_group_id,
           model,
         })
       },
     })
 
-    return result.toDataStreamResponse({
-      sendReasoning: true,
-      sendSources: true,
-      getErrorMessage: (error: unknown) => {
-        logger.error({ err: error }, "error forwarded to client")
-        return extractErrorMessage(error)
-      },
-    })
+    return createUIMessageStreamResponse({ stream: uiStream })
   } catch (err: unknown) {
     logger.error({ err }, "error in /api/chat")
     const error = err as {

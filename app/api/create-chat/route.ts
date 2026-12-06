@@ -1,9 +1,13 @@
 import { createChatInDb } from "./api"
+import { requireLocalRequest } from "@/lib/local-only"
 import { logger } from "@/lib/logger"
 
 export async function POST(request: Request) {
+  const denied = requireLocalRequest(request)
+  if (denied) return denied
+
   try {
-    const { userId, title, model, isAuthenticated, projectId } =
+    const { userId, title, model, projectId } =
       await request.json()
 
     if (!userId) {
@@ -16,7 +20,6 @@ export async function POST(request: Request) {
       userId,
       title,
       model,
-      isAuthenticated,
       projectId,
     })
 

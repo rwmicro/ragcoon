@@ -1,10 +1,10 @@
-import type { Message as MessageAISDK } from "ai"
+import type { Message } from "@/app/types/message"
 import { readFromIndexedDB, writeToIndexedDB } from "../persist"
 
 export async function getMessagesFromDb(
   chatId: string,
   options?: { limit?: number; offset?: number }
-): Promise<MessageAISDK[]> {
+): Promise<Message[]> {
   try {
     // Fetch from SQLite database
     const response = await fetch('/api/sqlite/messages', {
@@ -65,7 +65,7 @@ export async function countMessages(chatId: string): Promise<number> {
   }
 }
 
-async function insertMessageToDb(chatId: string, message: MessageAISDK) {
+async function insertMessageToDb(chatId: string, message: Message) {
   try {
     await fetch('/api/sqlite/messages', {
       method: 'POST',
@@ -77,7 +77,7 @@ async function insertMessageToDb(chatId: string, message: MessageAISDK) {
   }
 }
 
-async function insertMessagesToDb(chatId: string, messages: MessageAISDK[]) {
+async function insertMessagesToDb(chatId: string, messages: Message[]) {
   try {
     await fetch('/api/sqlite/messages', {
       method: 'POST',
@@ -86,6 +86,42 @@ async function insertMessagesToDb(chatId: string, messages: MessageAISDK[]) {
     })
   } catch (error) {
     console.error('Failed to insert messages to database:', error)
+  }
+}
+
+export async function deleteMessagesByIds(
+  chatId: string,
+  ids: string[]
+): Promise<void> {
+  const response = await fetch('/api/sqlite/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'delete', chatId, data: { ids } }),
+  })
+
+  if (!response.ok) {
+    throw new Error('Failed to delete messages')
+  }
+}
+
+export async function updateMessageContent(
+  chatId: string,
+  id: string,
+  content: string,
+  options?: { truncateAfter?: boolean }
+): Promise<void> {
+  const response = await fetch('/api/sqlite/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'update',
+      chatId,
+      data: { id, content, truncateAfter: options?.truncateAfter },
+    }),
+  })
+
+  if (!response.ok) {
+    throw new Error('Failed to update message')
   }
 }
 
@@ -103,12 +139,12 @@ async function deleteMessagesFromDb(chatId: string) {
 
 type ChatMessageEntry = {
   id: string
-  messages: MessageAISDK[]
+  messages: Message[]
 }
 
 export async function getCachedMessages(
   chatId: string
-): Promise<MessageAISDK[]> {
+): Promise<Message[]> {
   const entry = await readFromIndexedDB<ChatMessageEntry>("messages", chatId)
 
   if (!entry || Array.isArray(entry)) return []
@@ -120,18 +156,26 @@ export async function getCachedMessages(
 
 export async function cacheMessages(
   chatId: string,
-  messages: MessageAISDK[]
+  messages: Message[]
 ): Promise<void> {
   await writeToIndexedDB("messages", { id: chatId, messages })
 }
 
+/**
+ * The database stores the flat `content` only: `parts` is an AI SDK concept and
+ * would fail row validation. Strip it without mutating the caller's object.
+ */
+function withoutParts(message: Message): Message {
+  const copy = { ...message }
+  delete copy.parts
+  return copy
+}
+
 export async function addMessage(
   chatId: string,
-  message: MessageAISDK
+  message: Message
 ): Promise<void> {
-  // Remove parts field before storing to avoid AI SDK validation issues
-  const { parts, ...messageWithoutParts } = message
-  const cleanMessage = messageWithoutParts as MessageAISDK
+  const cleanMessage = withoutParts(message)
 
   await insertMessageToDb(chatId, cleanMessage)
   const current = await getCachedMessages(chatId)
@@ -142,13 +186,9 @@ export async function addMessage(
 
 export async function setMessages(
   chatId: string,
-  messages: MessageAISDK[]
+  messages: Message[]
 ): Promise<void> {
-  // Remove parts field from all messages before storing
-  const cleanMessages = messages.map((msg) => {
-    const { parts, ...messageWithoutParts } = msg
-    return messageWithoutParts as MessageAISDK
-  })
+  const cleanMessages = messages.map(withoutParts)
 
   await insertMessagesToDb(chatId, cleanMessages)
   await writeToIndexedDB("messages", { id: chatId, messages: cleanMessages })

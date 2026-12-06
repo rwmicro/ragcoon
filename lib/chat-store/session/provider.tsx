@@ -1,7 +1,7 @@
 "use client"
 
 import { usePathname } from "next/navigation"
-import { createContext, useContext, useEffect, useState } from "react"
+import { createContext, useContext, useEffect, useRef, useState } from "react"
 
 type ChatSessionContextType = {
   chatId: string | null
@@ -28,12 +28,14 @@ export function ChatSessionProvider({
   // Internal state for chatId - allows programmatic updates
   const [chatId, setChatIdInternal] = useState<string | null>(urlChatId)
 
-  // Track if chatId was set programmatically (to prevent URL overriding it)
-  const [isProgrammaticUpdate, setIsProgrammaticUpdate] = useState(false)
+  // Track if chatId was set programmatically (to prevent URL overriding it).
+  // A ref, not state: it is a one-shot flag consumed by the effect below and
+  // must not cause a render.
+  const isProgrammaticUpdateRef = useRef(false)
 
   // Wrapper for setChatId that marks updates as programmatic
   const setChatId = (newChatId: string | null) => {
-    setIsProgrammaticUpdate(true)
+    isProgrammaticUpdateRef.current = true
     setChatIdInternal(newChatId)
   }
 
@@ -42,15 +44,16 @@ export function ChatSessionProvider({
   useEffect(() => {
     // If this is a programmatic update, allow the URL to be out of sync temporarily
     // The caller is responsible for updating the URL via history.replaceState
-    if (isProgrammaticUpdate) {
-      setIsProgrammaticUpdate(false)
+    if (isProgrammaticUpdateRef.current) {
+      isProgrammaticUpdateRef.current = false
       return
     }
 
     if (urlChatId !== chatId) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- keep local state in sync with the URL
       setChatIdInternal(urlChatId)
     }
-  }, [urlChatId, pathname, chatId, isProgrammaticUpdate])
+  }, [urlChatId, pathname, chatId])
 
   return (
     <ChatSessionContext.Provider value={{ chatId, setChatId }}>

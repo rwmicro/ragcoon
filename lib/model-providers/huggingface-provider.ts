@@ -43,7 +43,7 @@ export class HuggingFaceProvider implements ModelProvider {
     // ]
   }
 
-  async validateModel(modelId: string): Promise<boolean> {
+  async validateModel(): Promise<boolean> {
     throw new Error("HuggingFace provider not yet implemented")
 
     // Future implementation:
@@ -57,7 +57,7 @@ export class HuggingFaceProvider implements ModelProvider {
     // }
   }
 
-  async getModelInfo(modelId: string): Promise<ModelInfo> {
+  async getModelInfo(): Promise<ModelInfo> {
     throw new Error("HuggingFace provider not yet implemented")
 
     // Future implementation:

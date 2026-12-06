@@ -1,4 +1,5 @@
 import { proxyToRagBackend } from "@/lib/rag-proxy"
+import { requireLocalRequest } from "@/lib/local-only"
 import { NextRequest } from "next/server"
 
 /**
@@ -6,9 +7,10 @@ import { NextRequest } from "next/server"
  * catch-all sibling cannot match this: it requires at least one path segment.
  */
 
-export const dynamic = "force-dynamic"
-
 function handler(request: NextRequest) {
+  const denied = requireLocalRequest(request)
+  if (denied) return denied
+
   return proxyToRagBackend(request)
 }
 

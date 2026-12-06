@@ -1,8 +1,16 @@
 import type { Json } from "@/app/types/database.types"
-import type { Attachment } from "@ai-sdk/ui-utils"
+import type { Attachment } from "@/lib/file-handling"
+import type { Message } from "@/app/types/message"
+
+export type { Message }
 
 export type DatabaseClientType = null
 
+/**
+ * Loose structural view of a stored content part. The database may hold rows
+ * written by older versions of the app, so this stays permissive on purpose —
+ * it is only used when flattening legacy content back to text.
+ */
 export interface ContentPart {
   type: string
   text?: string
@@ -22,12 +30,6 @@ export interface ContentPart {
   details?: Json[]
 }
 
-export interface Message {
-  role: "user" | "assistant" | "system" | "data" | "tool" | "tool-call"
-  content: string | null | ContentPart[]
-  reasoning?: string
-}
-
 export interface ChatApiParams {
   userId: string
   model: string
@@ -38,6 +40,7 @@ export interface LogUserMessageParams {
   validation: DatabaseClientType
   userId: string
   chatId: string
+  id: string
   content: string
   attachments?: Attachment[]
   model: string

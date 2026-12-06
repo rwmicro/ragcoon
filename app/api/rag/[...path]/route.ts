@@ -1,13 +1,15 @@
 import { proxyToRagBackend } from "@/lib/rag-proxy"
+import { requireLocalRequest } from "@/lib/local-only"
 import { NextRequest } from "next/server"
 
 // Never statically optimize: every call is a live passthrough.
-export const dynamic = "force-dynamic"
-
 function handler(
   request: NextRequest,
   context: { params: Promise<{ path: string[] }> }
 ) {
+  const denied = requireLocalRequest(request)
+  if (denied) return Promise.resolve(denied)
+
   return context.params.then(({ path }) => proxyToRagBackend(request, path))
 }
 

@@ -1,3 +1,10 @@
+// `lmstudio.ts` pulls in the provider layer (ESM-only) just to build its
+// `apiSdk` closures. These tests only exercise the pure id/name helpers, so the
+// provider is stubbed out instead of transforming node_modules.
+jest.mock("@/lib/openproviders", () => ({
+  openproviders: () => ({}) as never,
+}))
+
 import {
   extractFamilyFromId,
   extractSizeFromId,

@@ -9,7 +9,6 @@ import { useMessages } from "@/lib/chat-store/messages/provider"
 import { useChatSession } from "@/lib/chat-store/session/provider"
 import { SYSTEM_PROMPT_DEFAULT } from "@/lib/config"
 import { useModel as useModelStore } from "@/lib/model-store/provider"
-import { useUserPreferences } from "@/lib/user-preference-store/provider"
 import { useUser } from "@/lib/user-store/provider"
 import { cn } from "@/lib/utils"
 import { AnimatePresence, motion } from "motion/react"
@@ -22,7 +21,6 @@ import { useChatCore } from "./use-chat-core"
 import { useChatOperations } from "./use-chat-operations"
 import { useFileUpload } from "./use-file-upload"
 import Image from "next/image"
-import { useTheme } from "next-themes"
 import { QueryMode, QUERY_MODES } from "@/app/components/chat-input/query-mode-selector"
 import { API_ROUTE_GENERATE_TITLE } from "@/lib/routes"
 
@@ -36,7 +34,6 @@ const FeedbackWidget = dynamic(
 export function Chat() {
   const router = useRouter()
   const { chatId } = useChatSession()
-  const { theme } = useTheme()
   const {
     createNewChat,
     getChatById,
@@ -51,9 +48,13 @@ export function Chat() {
     [chatId, getChatById]
   )
 
-  const { messages: initialMessages, cacheAndAddMessage, refresh: refreshMessages, isLoading: isMessagesLoading } = useMessages()
+  const {
+    messages: initialMessages,
+    setMessages: setInitialMessages,
+    refresh: refreshMessages,
+    isLoading: isMessagesLoading,
+  } = useMessages()
   const { user } = useUser()
-  const { preferences } = useUserPreferences()
   const { draftValue, clearDraft } = useChatDraft(chatId)
   const { models } = useModelStore()
 
@@ -62,8 +63,6 @@ export function Chat() {
     files,
     setFiles,
     handleFileUploads,
-    createOptimisticAttachments,
-    cleanupOptimisticAttachments,
     handleFileUpload,
     handleFileRemove,
   } = useFileUpload()
@@ -100,17 +99,14 @@ export function Chat() {
   )
 
   // Chat operations (utils + handlers) - created first
-  const { ensureChatExists, handleDelete, handleEdit } =
-    useChatOperations({
-      isAuthenticated,
-      chatId,
-      messages: initialMessages,
-      selectedModel,
-      systemPrompt,
-      createNewChat,
-      setMessages: () => { },
-      setInput: () => { },
-    })
+  const { ensureChatExists } = useChatOperations({
+    isAuthenticated,
+    chatId,
+    messages: initialMessages,
+    selectedModel,
+    systemPrompt,
+    createNewChat,
+  })
 
   // Core chat functionality (initialization + state + actions)
   const {
@@ -124,24 +120,24 @@ export function Chat() {
     setEnableSearch,
     submit,
     handleReload,
+    handleDelete,
+    handleEdit,
     handleInputChange,
-    streamData,
   } = useChatCore({
     initialMessages,
+    isMessagesLoading,
     draftValue,
-    cacheAndAddMessage,
     refreshMessages,
     chatId,
     user,
     files,
-    createOptimisticAttachments,
     setFiles,
-    cleanupOptimisticAttachments,
     ensureChatExists,
     handleFileUploads,
     selectedModel,
     clearDraft,
     bumpChat,
+    onMessagesMutated: setInitialMessages,
   })
 
   // Auto-title: generate a meaningful title after the first exchange completes
@@ -177,7 +173,7 @@ export function Chat() {
         }
       })
       .catch(() => {/* non-critical */})
-  }, [messages.length, status, chatId, currentChat?.title, selectedModel, updateTitle])
+  }, [messages, messages.length, status, chatId, currentChat?.title, selectedModel, updateTitle])
 
   // Memoize the conversation props to prevent unnecessary rerenders
   // Reduce dependencies - only re-create when messages array or status actually changes
@@ -189,9 +185,7 @@ export function Chat() {
       onEdit: handleEdit,
       onReload: handleReload,
       onQuote: handleQuotedSelected,
-      currentModel: selectedModel,
       chatId,
-      streamData,
     }),
     [
       messages,
@@ -200,9 +194,7 @@ export function Chat() {
       handleEdit,
       handleReload,
       handleQuotedSelected,
-      selectedModel,
       chatId,
-      streamData,
     ]
   )
 
@@ -363,7 +355,7 @@ export function Chat() {
           <ChatInput {...chatInputProps} />
         </motion.div>
 
-        <FeedbackWidget authUserId={user?.id} />
+        <FeedbackWidget />
       </div>
     </FileUpload>
   )

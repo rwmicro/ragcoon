@@ -159,6 +159,7 @@ export function useVirtualList<T>({
   
   // Reset when items change
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the window when the list changes
     setVisibleCount(Math.min(initialLoad, items.length))
   }, [items, initialLoad])
   

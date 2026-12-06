@@ -1,4 +1,4 @@
-import type { UserProfile } from "@/lib/user/types"
+import { decodeBase64Utf8 } from "./base64"
 import { fetchClient } from "./fetch"
 import { API_ROUTE_CREATE_GUEST, API_ROUTE_UPDATE_CHAT_MODEL } from "./routes"
 
@@ -39,9 +39,7 @@ export async function updateChatModel(chatId: string, model: string) {
 }
 
 
-export const getOrCreateGuestUserId = async (
-  user: UserProfile | null
-): Promise<string | null> => {
+export const getOrCreateGuestUserId = async (): Promise<string | null> => {
   // Always return 'local-user' for single-user local mode
   return 'local-user'
 }
@@ -141,7 +139,7 @@ export async function queryStream(
             if (sourcesMatch) {
               try {
                 // The sources are base64 encoded in the marker
-                const sourcesJson = atob(sourcesMatch[1])
+                const sourcesJson = decodeBase64Utf8(sourcesMatch[1])
                 const sources = JSON.parse(sourcesJson)
                 onSources(sources)
               } catch (e) {

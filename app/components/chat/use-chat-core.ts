@@ -1,95 +1,84 @@
 import { useChatDraft } from "@/app/hooks/use-chat-draft"
 import { toast } from "@/components/ui/toast"
-import { getOrCreateGuestUserId, queryStream, RAGSource } from "@/lib/api"
-// Cache functionality removed
+import { getOrCreateGuestUserId } from "@/lib/api"
 import { useChatSession } from "@/lib/chat-store/session/provider"
 import { useAISettings } from "@/lib/ai-settings-store/provider"
 import { MESSAGE_MAX_LENGTH, SYSTEM_PROMPT_DEFAULT } from "@/lib/config"
 import { Attachment } from "@/lib/file-handling"
 import { API_ROUTE_CHAT } from "@/lib/routes"
 import type { UserProfile } from "@/lib/user/types"
-import type { Message } from "@ai-sdk/react"
-import { useChat } from "@ai-sdk/react"
-import { useRouter, useSearchParams } from "next/navigation"
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
-import { activeBlobUrls } from "./use-file-upload"
-import { useRAG } from "@/hooks/useRAG"
+import type { Message } from "@/app/types/message"
+import { messageToUIMessage, uiMessageToMessage } from "@/lib/ai-message-adapter"
 import {
-  mergeRagSettings,
-  normalizeChatErrorMessage,
-  setBounded,
-  stripAttachments,
-} from "./chat-core-utils"
+  deleteMessagesByIds,
+  updateMessageContent,
+} from "@/lib/chat-store/messages/api"
+import { useChat } from "@ai-sdk/react"
+import { DefaultChatTransport, type UIMessage } from "ai"
+import { useSearchParams } from "next/navigation"
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
+import { useRAG } from "@/hooks/useRAG"
+import { normalizeChatErrorMessage, setBounded } from "./chat-core-utils"
 
 type UseChatCoreProps = {
   initialMessages: Message[]
+  isMessagesLoading: boolean
   draftValue: string
-  cacheAndAddMessage: (message: Message) => void
   refreshMessages: () => Promise<void>
   chatId: string | null
   user: UserProfile | null
   files: File[]
-  createOptimisticAttachments: (
-    files: File[]
-  ) => Array<{ name: string; contentType: string; url: string }>
   setFiles: (files: File[]) => void
-  cleanupOptimisticAttachments: (attachments?: Array<{ url?: string }>) => void
   ensureChatExists: (uid: string, input: string) => Promise<string | null>
-  handleFileUploads: (
-    uid: string,
-    chatId: string
-  ) => Promise<Attachment[] | null>
+  handleFileUploads: () => Promise<Attachment[] | null>
   selectedModel: string
   clearDraft: () => void
   bumpChat: (chatId: string) => void
+  /** Keeps the messages provider in sync after a local delete/edit. */
+  onMessagesMutated?: (messages: Message[]) => void
 }
 
 export function useChatCore({
   initialMessages,
+  isMessagesLoading,
   draftValue,
-  cacheAndAddMessage,
   refreshMessages,
   chatId,
   user,
   files,
-  createOptimisticAttachments,
   setFiles,
-  cleanupOptimisticAttachments,
   ensureChatExists,
   handleFileUploads,
   selectedModel,
   clearDraft,
   bumpChat,
+  onMessagesMutated,
 }: UseChatCoreProps) {
-  // Router for navigation
-  const router = useRouter()
-
   // Get setChatId from session context
   const { setChatId } = useChatSession()
 
   // Get AI settings
   const { settings: aiSettings } = useAISettings()
 
-  // Get RAG settings
+  // Get RAG settings (raw store shape; the backend payload is built server-side)
   const { activeCollectionId, settings: ragSettings } = useRAG()
 
-  // Merge AI settings with RAG settings for multilingual and advanced features
-  const mergedRagSettings = useMemo(
-    () => mergeRagSettings(ragSettings, aiSettings),
-    [ragSettings, aiSettings]
-  )
-
   // State management
+  const [input, setInput] = useState(draftValue)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [enableSearch, setEnableSearchState] = useState(false)
   const [ragStatus, setRagStatus] = useState<"streaming" | "ready" | "submitted" | "error">("ready")
 
-  // Persist enableSearch per chat in localStorage
+  // Persist enableSearch per chat in localStorage.
+  // The read has to happen after mount (localStorage is not available during
+  // SSR), so this is an intentional write-back rather than derived state.
+  /* eslint-disable react-hooks/set-state-in-effect -- localStorage is a client-only external store */
   useEffect(() => {
     if (!chatId) return
     const stored = localStorage.getItem(`web-search:${chatId}`)
     setEnableSearchState(stored === 'true')
   }, [chatId])
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   const setEnableSearch = useCallback((val: boolean) => {
     setEnableSearchState(val)
@@ -101,34 +90,25 @@ export function useChatCore({
   const prevChatIdRef = useRef<string | null>(chatId)
   const lastSubmitTimeRef = useRef<number>(0)
   const isSubmittingRef = useRef(false) // Prevent concurrent submissions
-  const ragAbortControllerRef = useRef<AbortController | null>(null)
-  const messagesRef = useRef<Message[]>([])
 
-  // Stable ID for useChat - prevents re-initialization when chatId changes
-  // during new chat creation. Deliberately a ref, not state: updating it must
-  // NOT re-render, otherwise useChat would remount mid-submission, which is
-  // the whole thing this guards against.
-  // useId rather than Date.now() so the initial value is pure and matches
-  // between server and client render.
+  // Stable ID for useChat. Deliberately constant for the lifetime of the
+  // component: AI SDK 5+ recreates the underlying `Chat` whenever `id` changes,
+  // which would drop an in-flight response the moment the first message
+  // creates a real chat id. The real chat id travels in the request body.
   const fallbackChatId = useId()
-  const stableUseChatId = useRef(chatId || `temp-${fallbackChatId}`)
+  // `useState` with a lazy initialiser rather than a ref: the id is read during
+  // render, and refs must not be read there.
+  const [stableUseChatId] = useState(() => `session-${fallbackChatId}`)
 
-  // Update stable ID when chatId changes, but only when NOT submitting
-  // This prevents the hook from reinitializing mid-submission
-  useEffect(() => {
-    if (chatId && !isSubmitting) {
-      stableUseChatId.current = chatId
-    }
-  }, [chatId, isSubmitting])
   const isAuthenticated = true
   const systemPrompt = useMemo(
     () => user?.system_prompt || SYSTEM_PROMPT_DEFAULT,
     [user?.system_prompt]
   )
 
-  // Store original attachments in a Map for UI display
-  // This allows us to keep attachments out of useChat (to avoid tool_result errors)
-  // but still display them in the UI
+  // Store original attachments in a Map for UI display. Attachments are kept
+  // out of the SDK messages on purpose: the model never needs them for these
+  // local providers, and re-sending them on every turn is wasteful.
   // Limit to 100 messages to prevent memory leaks
   const MAX_ATTACHMENTS_MAP_SIZE = 100
   const attachmentsMapRef = useRef<Map<string, Attachment[]>>(new Map())
@@ -149,15 +129,13 @@ export function useChatCore({
   useEffect(() => {
     initialMessages.forEach(msg => {
       if (msg.experimental_attachments) {
-        addAttachmentToMap(msg.id, msg.experimental_attachments as Attachment[])
+        addAttachmentToMap(msg.id, msg.experimental_attachments)
       }
     })
   }, [initialMessages, addAttachmentToMap])
 
-  // Clean initialMessages BEFORE passing to useChat
-  // Remove experimental_attachments to prevent AI SDK from converting them to tool_result parts
-  const cleanedInitialMessages = useMemo(
-    () => stripAttachments(initialMessages),
+  const initialUiMessages = useMemo(
+    () => initialMessages.map(messageToUIMessage),
     [initialMessages]
   )
 
@@ -167,9 +145,7 @@ export function useChatCore({
 
   // Handle errors directly in onError callback
   const handleError = useCallback((error: Error) => {
-    console.error("[useChat handleError] Chat error:", error)
-    console.error("[useChat handleError] Error message:", error.message)
-    console.error("[useChat handleError] Error stack:", error.stack)
+    console.error("[useChat handleError] Chat error:", error.message)
     const errorMsg = normalizeChatErrorMessage(error)
 
     // CRITICAL: Reset submitting state on error to unblock the UI
@@ -184,84 +160,54 @@ export function useChatCore({
     })
   }, [])
 
-  // Handle finish callback
-  const handleFinish = useCallback(async (message: Message) => {
-    // Store attachments in our map before they're stripped from useChat state
-    if (message.experimental_attachments) {
-      addAttachmentToMap(
-        message.id,
-        message.experimental_attachments as Attachment[]
-      )
-    }
-
-    // For RAG models, the message is already stored by the API during streaming
-    // So we skip cacheAndAddMessage to avoid duplicates
-    const isRAGModel = selectedModel.startsWith('rag:') || !!activeCollectionId
-
-    if (!isRAGModel) {
-      await cacheAndAddMessage(message)
-    }
-
+  // Handle finish callback. Persistence happens server-side (the route writes
+  // the assistant message before closing the stream), so this only re-reads it
+  // to pick up the stored id and attachments.
+  const handleFinish = useCallback(async () => {
     await refreshMessages()
 
     isSubmittingRef.current = false
     setIsSubmitting(false)
     setRagStatus("ready")
-  }, [cacheAndAddMessage, refreshMessages, selectedModel, addAttachmentToMap, activeCollectionId])
+  }, [refreshMessages])
 
-  // Initialize useChat with static body - we'll override it in individual calls
-  // IMPORTANT: id is used to distinguish between different chat sessions
-  // Use stable ID to prevent re-initialization when chatId changes during new chat creation
-  /* eslint-disable react-hooks/refs -- Reading stableUseChatId.current here
-     is deliberate: see its declaration. Deferring the id change until the
-     next natural render is exactly what keeps useChat from remounting
-     mid-submission, which making it reactive state would break. */
+  const transport = useMemo(
+    () => new DefaultChatTransport({ api: API_ROUTE_CHAT }),
+    []
+  )
+
   const {
-    messages,
-    input,
-    handleSubmit,
+    messages: uiMessages,
     status: chatStatus,
     error,
-    reload,
+    regenerate,
     stop: chatStop,
-    setMessages,
-    setInput,
-    append,
-    data: streamData,
+    setMessages: setUiMessages,
+    sendMessage,
   } = useChat({
-    id: stableUseChatId.current,
-    api: API_ROUTE_CHAT,
-    initialMessages: cleanedInitialMessages,
-    initialInput: draftValue,
-    experimental_throttle: 50,
+    id: stableUseChatId,
+    messages: initialUiMessages,
+    throttle: 50,
+    transport,
     onFinish: handleFinish,
     onError: handleError,
-    onResponse: (response) => {
-      if (!response.ok) {
-        console.error('[useChat onResponse] Response not OK:', response.statusText)
-      }
-    },
   })
-  /* eslint-enable react-hooks/refs */
 
-  // Update messagesRef whenever messages change
-  useEffect(() => {
-    messagesRef.current = messages
-  }, [messages])
+  // The rest of the app works with the flatter `Message` shape.
+  const messages = useMemo(
+    () => uiMessages.map(uiMessageToMessage),
+    [uiMessages]
+  )
 
   // Combined status
   const status = ragStatus !== "ready" ? ragStatus : chatStatus
 
   // Custom stop function that handles both RAG and regular chat
   const stop = useCallback(() => {
-    if (ragAbortControllerRef.current) {
-      ragAbortControllerRef.current.abort()
-      ragAbortControllerRef.current = null
-      setRagStatus("ready")
-      setIsSubmitting(false)
-      isSubmittingRef.current = false
-    }
     chatStop()
+    setRagStatus("ready")
+    setIsSubmitting(false)
+    isSubmittingRef.current = false
   }, [chatStop])
 
   // Handle search params on mount
@@ -269,12 +215,19 @@ export function useChatCore({
     if (prompt && typeof window !== "undefined") {
       requestAnimationFrame(() => setInput(prompt))
     }
-  }, [prompt, setInput])
+  }, [prompt])
 
   // Sync messages from initialMessages when they change
   useEffect(() => {
     // CRITICAL: Don't sync during streaming/submission - it will wipe out the assistant's response!
     if (status === 'streaming' || status === 'submitted' || isSubmitting) {
+      return
+    }
+
+    // While a chat switch is loading, `initialMessages` still belongs to the
+    // previous chat (the provider clears it right after the id changes). Syncing
+    // then would briefly restore the old conversation.
+    if (isMessagesLoading) {
       return
     }
 
@@ -290,37 +243,46 @@ export function useChatCore({
       initialMessages.forEach(msg => {
         if (msg.experimental_attachments && !attachmentsMapRef.current.has(msg.id)) {
           console.warn('[useChat Sync] Attachment missing from map, storing now:', msg.id)
-          addAttachmentToMap(msg.id, msg.experimental_attachments as Attachment[])
+          addAttachmentToMap(msg.id, msg.experimental_attachments)
         }
       })
 
-      setMessages(cleanedInitialMessages)
+      setUiMessages(initialUiMessages)
     }
-  }, [initialMessages.length, messages.length, cleanedInitialMessages, setMessages, initialMessages, status, isSubmitting, addAttachmentToMap])
+  }, [initialMessages.length, messages.length, initialUiMessages, setUiMessages, initialMessages, status, isSubmitting, isMessagesLoading, addAttachmentToMap])
 
   // Reset messages when switching chats with memory cleanup
   const prevMessagesLengthRef = useRef(0)
 
+  /* eslint-disable react-hooks/set-state-in-effect -- these effects intentionally reset chat state when the route changes; there is no render-time equivalent for "abort the in-flight stream" */
   useEffect(() => {
-    if (prevChatIdRef.current !== chatId) {
-      if (prevChatIdRef.current !== null) {
-        hasSentFirstMessageRef.current = false
-        attachmentsMapRef.current.clear()
-
-        // When going to home page (chatId becomes null), clear messages and stop streaming
-        if (chatId === null) {
-          if (status === 'streaming' || status === 'submitted') {
-            stop()
-          }
-          setMessages([])
-          setIsSubmitting(false)
-        }
-      }
+    const previousChatId = prevChatIdRef.current
+    if (previousChatId === chatId) {
+      prevMessagesLengthRef.current = messages.length
+      return
     }
+
+    // A brand-new chat created by our own submit (home → id) must keep the
+    // in-flight response; every other id change is a navigation.
+    const isOwnNewChat =
+      previousChatId === null && hasSentFirstMessageRef.current
 
     prevChatIdRef.current = chatId
     prevMessagesLengthRef.current = messages.length
-  }, [chatId, messages.length, status, setMessages, stop])
+
+    if (isOwnNewChat) return
+
+    hasSentFirstMessageRef.current = false
+    attachmentsMapRef.current.clear()
+
+    if (status === 'streaming' || status === 'submitted') {
+      stop()
+    }
+    // Drop the previous conversation immediately; the provider loads the new
+    // chat's messages and the sync effect above installs them once it is done.
+    setUiMessages([])
+    setIsSubmitting(false)
+  }, [chatId, messages.length, status, setUiMessages, stop])
 
   // Special effect: If we're on home page with no chatId and provider has no messages, clear local messages
   // BUT: Don't clear if we just submitted (give it 2 seconds to create the chat)
@@ -333,15 +295,17 @@ export function useChatCore({
       if (status === 'streaming' || status === 'submitted') {
         stop()
       }
-      setMessages([])
+      setUiMessages([])
       setIsSubmitting(false)
     }
-  }, [chatId, initialMessages.length, messages.length, setMessages, stop, status, isSubmitting, activeCollectionId])
+  }, [chatId, initialMessages.length, messages.length, setUiMessages, stop, status, isSubmitting, activeCollectionId])
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   // Cleanup attachments map on unmount
   useEffect(() => {
+    const attachmentsMap = attachmentsMapRef.current
     return () => {
-      attachmentsMapRef.current.clear()
+      attachmentsMap.clear()
     }
   }, [])
 
@@ -364,7 +328,7 @@ export function useChatCore({
     setIsSubmitting(true)
     hasSentFirstMessageRef.current = true
 
-    const uid = await getOrCreateGuestUserId(user)
+    const uid = await getOrCreateGuestUserId()
     if (!uid) {
       isSubmittingRef.current = false
       setIsSubmitting(false)
@@ -386,16 +350,12 @@ export function useChatCore({
         return
       }
 
-
       // Use the newly created chatId
       activeChatId = currentChatId
 
       // Persist current enableSearch for the new chatId before setChatId triggers
       // the useEffect that reads localStorage — otherwise it defaults to false
       localStorage.setItem(`web-search:${currentChatId}`, String(enableSearch))
-
-      // Update stable ID immediately so useChat uses the correct ID
-      stableUseChatId.current = currentChatId
 
       // Update chatId in context FIRST
       setChatId(currentChatId)
@@ -436,7 +396,7 @@ export function useChatCore({
 
       let attachments: Attachment[] | null = []
       if (submittedFiles.length > 0) {
-        attachments = await handleFileUploads(uid, activeChatId!)
+        attachments = await handleFileUploads()
         if (attachments === null) {
           isSubmittingRef.current = false
           setIsSubmitting(false)
@@ -444,109 +404,10 @@ export function useChatCore({
         }
       }
 
-      // --- RAG LOGIC ---
-      if (activeCollectionId) {
-        setRagStatus("submitted")
-
-        // 1. Add User Message
-        const userMsgId = `user-${Date.now()}`
-        const userMsg: Message = {
-          id: userMsgId,
-          role: "user",
-          content: messageContent,
-          createdAt: new Date(),
-          experimental_attachments: attachments || undefined
-        }
-
-        // 2. Add Assistant Placeholder
-        const assistantMsgId = `assistant-${Date.now()}`
-        const assistantMsg: Message = {
-          id: assistantMsgId,
-          role: "assistant",
-          content: "",
-          createdAt: new Date(),
-        }
-
-        // Update local messages state
-        setMessages(prev => [...prev, userMsg, assistantMsg])
-
-        // 3. Start Streaming
-        setRagStatus("streaming")
-        ragAbortControllerRef.current = new AbortController()
-
-        let accumulatedContent = ""
-        let accumulatedSources: RAGSource[] = []
-
-        // Throttle state updates to rAF cadence (~60fps) instead of per-token
-        let rafId: number | null = null
-        let firstChunkReceived = false
-        const flushContentToState = () => {
-          setMessages(prev => prev.map(m =>
-            m.id === assistantMsgId
-              ? { ...m, content: accumulatedContent }
-              : m
-          ))
-          rafId = null
-        }
-
-        await queryStream(
-          {
-            query: messageContent,
-            collection_id: activeCollectionId,
-            conversation_history: messagesRef.current.map(m => ({ role: m.role, content: m.content })),
-            ...mergedRagSettings
-          },
-          // onChunk — first token updates immediately (hides loader), rest use rAF
-          (text) => {
-            accumulatedContent += text
-            if (!firstChunkReceived) {
-              firstChunkReceived = true
-              flushContentToState()
-            } else if (!rafId) {
-              rafId = requestAnimationFrame(flushContentToState)
-            }
-          },
-          // onSources
-          (sources) => {
-            if (rafId) {
-              cancelAnimationFrame(rafId)
-              rafId = null
-            }
-            accumulatedSources = sources
-            const sourcesBase64 = btoa(JSON.stringify(sources))
-            const marker = `\n\n<!-- RAG_SOURCES:${sourcesBase64} -->`
-            setMessages(prev => prev.map(m =>
-              m.id === assistantMsgId
-                ? { ...m, content: accumulatedContent + marker }
-                : m
-            ))
-          },
-          // onError
-          (err) => {
-            if (rafId) { cancelAnimationFrame(rafId); rafId = null }
-            console.error('[RAG] Stream error:', err)
-            handleError(err)
-          },
-          ragAbortControllerRef.current.signal
-        )
-
-        // Flush any remaining buffered content before finishing
-        if (rafId) { cancelAnimationFrame(rafId); rafId = null; flushContentToState() }
-
-        // 4. Finish
-        const finalContent = accumulatedContent + (accumulatedSources.length > 0
-          ? `\n\n<!-- RAG_SOURCES:${btoa(JSON.stringify(accumulatedSources))} -->`
-          : "")
-
-        const finalMessage: Message = {
-          ...assistantMsg,
-          content: finalContent
-        }
-
-        await handleFinish(finalMessage)
-        return
+      const userMessageId = crypto.randomUUID()
+      if (attachments && attachments.length > 0) {
+        addAttachmentToMap(userMessageId, attachments)
       }
-      // --- END RAG LOGIC ---
 
       const options = {
         body: {
@@ -556,6 +417,13 @@ export function useChatCore({
           isAuthenticated,
           systemPrompt: systemPrompt || SYSTEM_PROMPT_DEFAULT,
           enableSearch,
+          ...(attachments && attachments.length > 0 ? { attachments } : {}),
+          // A selected collection routes the request through the server's RAG
+          // branch even when the model itself is not a `rag:` model. This is
+          // the same code path as `rag:` models, so tools, persistence and the
+          // stream format stay identical.
+          ...(activeCollectionId ? { ragCollectionId: activeCollectionId } : {}),
+          ...(activeCollectionId ? { ragSettings } : {}),
           aiSettings: {
             // LLM generation
             temperature: aiSettings.temperature,
@@ -590,18 +458,19 @@ export function useChatCore({
             detectLanguage: aiSettings.detectLanguage,
           },
         },
-        experimental_attachments: attachments || undefined,
       }
 
-      append({
-        role: "user",
-        content: messageContent,
-      }, options)
+      await sendMessage(
+        {
+          id: userMessageId,
+          role: "user",
+          parts: [{ type: "text", text: messageContent }],
+        },
+        options
+      )
 
-      // NOTE: We don't call cacheAndAddMessage here because:
-      // 1. The user message is already saved by logUserMessage in the API route
-      // 2. The AI SDK will add the user message to the messages array
-      // 3. Calling it here would create a duplicate
+      // NOTE: We don't persist the user message here because the API route
+      // already does it (logUserMessage).
 
       // Don't reset isSubmitting here - it will be reset by handleFinish when streaming completes
     } catch (error) {
@@ -612,7 +481,6 @@ export function useChatCore({
       setRagStatus("error")
     }
   }, [
-    user,
     files,
     input,
     ensureChatExists,
@@ -621,22 +489,81 @@ export function useChatCore({
     isAuthenticated,
     systemPrompt,
     enableSearch,
-    append,
+    sendMessage,
     clearDraft,
     bumpChat,
     chatId,
     setChatId,
-    setInput,
     setFiles,
-    status,
     activeCollectionId,
     ragSettings,
-    messagesRef,
-    handleFinish,
-    handleError
+    aiSettings,
+    addAttachmentToMap,
   ])
 
-  // Handle reload - call reload with proper body parameters
+  // Request options shared by regeneration and edit: they depend on the active
+  // chat/model/settings, not on the messages themselves.
+  const buildRegenerateOptions = useCallback(async () => {
+    const uid = await getOrCreateGuestUserId()
+    if (!uid) return null
+
+    return {
+      body: {
+        chatId,
+        userId: uid,
+        model: selectedModel,
+        isAuthenticated,
+        systemPrompt: systemPrompt || SYSTEM_PROMPT_DEFAULT,
+        enableSearch,
+        ...(activeCollectionId ? { ragCollectionId: activeCollectionId } : {}),
+        ...(activeCollectionId ? { ragSettings } : {}),
+        aiSettings: {
+          // LLM generation
+          temperature: aiSettings.temperature,
+          maxTokens: aiSettings.maxTokens,
+          topP: aiSettings.topP,
+          frequencyPenalty: aiSettings.frequencyPenalty,
+          presencePenalty: aiSettings.presencePenalty,
+          enableWebSearch: aiSettings.enableWebSearch,
+          // RAG retrieval
+          enableGraphRAG: aiSettings.enableGraphRAG,
+          graphExpansionDepth: aiSettings.graphExpansionDepth,
+          graphAlpha: aiSettings.graphAlpha,
+          enableHyDE: aiSettings.enableHyDE,
+          hydeFusion: aiSettings.hydeFusion,
+          numHypotheticalDocs: aiSettings.numHypotheticalDocs,
+          enableMultiQuery: aiSettings.enableMultiQuery,
+          numQueryVariations: aiSettings.numQueryVariations,
+          // Advanced retrieval
+          enableMultiHop: aiSettings.enableMultiHop,
+          maxHops: aiSettings.maxHops,
+          enableContrastive: aiSettings.enableContrastive,
+          enableMMR: aiSettings.enableMMR,
+          mmrLambda: aiSettings.mmrLambda,
+          enableAdaptiveAlpha: aiSettings.enableAdaptiveAlpha,
+          // Multilingual
+          enableMultilingual: aiSettings.enableMultilingual,
+          queryLanguage: aiSettings.queryLanguage,
+          useMultilingualEmbeddings: aiSettings.useMultilingualEmbeddings,
+          useMultilingualBM25: aiSettings.useMultilingualBM25,
+          useMultilingualHyDE: aiSettings.useMultilingualHyDE,
+          useMultilingualClassifier: aiSettings.useMultilingualClassifier,
+          detectLanguage: aiSettings.detectLanguage,
+        },
+      },
+    }
+  }, [
+    chatId,
+    selectedModel,
+    isAuthenticated,
+    systemPrompt,
+    enableSearch,
+    activeCollectionId,
+    ragSettings,
+    aiSettings,
+  ])
+
+  // Handle reload - regenerate the last assistant answer
   const handleReload = useCallback(async () => {
     if (messages.length === 0) return
 
@@ -647,128 +574,129 @@ export function useChatCore({
       return
     }
 
+    const options = await buildRegenerateOptions()
+    if (!options) return
+
     try {
-      const uid = await getOrCreateGuestUserId(user)
-      if (!uid) return
-
-      // --- RAG LOGIC FOR RELOAD ---
-      if (activeCollectionId) {
-        // Remove last assistant message
-        setMessages(prev => prev.slice(0, -1))
-
-        // Get the last user message
-        const lastUserMsg = messages[messages.length - 2]
-        if (!lastUserMsg || lastUserMsg.role !== 'user') return
-
-        const query = lastUserMsg.content
-
-        // Re-run RAG logic
-        setRagStatus("submitted")
-        setIsSubmitting(true)
-
-        const assistantMsgId = `assistant-${Date.now()}`
-        const assistantMsg: Message = {
-          id: assistantMsgId,
-          role: "assistant",
-          content: "",
-          createdAt: new Date(),
-        }
-
-        setMessages(prev => [...prev, assistantMsg])
-        setRagStatus("streaming")
-        ragAbortControllerRef.current = new AbortController()
-
-        let accumulatedContent = ""
-        let accumulatedSources: RAGSource[] = []
-
-        await queryStream(
-          {
-            query,
-            collection_id: activeCollectionId,
-            conversation_history: messages.slice(0, -2).map(m => ({ role: m.role, content: m.content })),
-            ...mergedRagSettings
-          },
-          (text) => {
-            accumulatedContent += text
-            setMessages(prev => prev.map(m => m.id === assistantMsgId ? { ...m, content: accumulatedContent } : m))
-          },
-          (sources) => {
-            accumulatedSources = sources
-            const marker = `\n\n<!-- RAG_SOURCES:${btoa(JSON.stringify(sources))} -->`
-            setMessages(prev => prev.map(m => m.id === assistantMsgId ? { ...m, content: accumulatedContent + marker } : m))
-          },
-          (err) => handleError(err),
-          ragAbortControllerRef.current.signal
-        )
-
-        const finalContent = accumulatedContent + (accumulatedSources.length > 0
-          ? `\n\n<!-- RAG_SOURCES:${btoa(JSON.stringify(accumulatedSources))} -->`
-          : "")
-
-        const finalMessage: Message = { ...assistantMsg, content: finalContent }
-        await handleFinish(finalMessage)
-        return
-      }
-      // --- END RAG LOGIC ---
-
-      const options = {
-        body: {
-          chatId,
-          userId: uid,
-          model: selectedModel,
-          isAuthenticated,
-          systemPrompt: systemPrompt || SYSTEM_PROMPT_DEFAULT,
-          enableSearch,
-          aiSettings: {
-            // LLM generation
-            temperature: aiSettings.temperature,
-            maxTokens: aiSettings.maxTokens,
-            topP: aiSettings.topP,
-            frequencyPenalty: aiSettings.frequencyPenalty,
-            presencePenalty: aiSettings.presencePenalty,
-            enableWebSearch: aiSettings.enableWebSearch,
-            // RAG retrieval
-            enableGraphRAG: aiSettings.enableGraphRAG,
-            graphExpansionDepth: aiSettings.graphExpansionDepth,
-            graphAlpha: aiSettings.graphAlpha,
-            enableHyDE: aiSettings.enableHyDE,
-            hydeFusion: aiSettings.hydeFusion,
-            numHypotheticalDocs: aiSettings.numHypotheticalDocs,
-            enableMultiQuery: aiSettings.enableMultiQuery,
-            numQueryVariations: aiSettings.numQueryVariations,
-            // Advanced retrieval
-            enableMultiHop: aiSettings.enableMultiHop,
-            maxHops: aiSettings.maxHops,
-            enableContrastive: aiSettings.enableContrastive,
-            enableMMR: aiSettings.enableMMR,
-            mmrLambda: aiSettings.mmrLambda,
-            enableAdaptiveAlpha: aiSettings.enableAdaptiveAlpha,
-            // Multilingual
-            enableMultilingual: aiSettings.enableMultilingual,
-            queryLanguage: aiSettings.queryLanguage,
-            useMultilingualEmbeddings: aiSettings.useMultilingualEmbeddings,
-            useMultilingualBM25: aiSettings.useMultilingualBM25,
-            useMultilingualHyDE: aiSettings.useMultilingualHyDE,
-            useMultilingualClassifier: aiSettings.useMultilingualClassifier,
-            detectLanguage: aiSettings.detectLanguage,
-          },
-        },
+      // Regeneration replaces the previous answer: drop it from the database so
+      // that refreshing the chat does not show both the old and the new one.
+      if (chatId) {
+        await deleteMessagesByIds(chatId, [lastMessage.id]).catch((error) => {
+          console.error('Failed to delete previous assistant message:', error)
+        })
+        attachmentsMapRef.current.delete(lastMessage.id)
       }
 
-      reload(options)
+      await regenerate(options)
     } catch (error) {
       handleError(error as Error)
     }
-  }, [messages, reload, handleError, chatId, user, selectedModel, isAuthenticated, systemPrompt, aiSettings, activeCollectionId, ragSettings, handleFinish])
+  }, [messages, buildRegenerateOptions, chatId, regenerate, handleError])
 
-  // Handle input change - now with access to the real setInput function!
+  // Keep the local UI state and the messages provider in sync after a mutation.
+  // `nextUi` is derived from the live SDK messages so untouched turns keep their
+  // tool/reasoning parts (converting the whole list would drop them).
+  const applyMessageMutation = useCallback(
+    (next: Message[], nextUi: UIMessage[]) => {
+      const keptIds = new Set(next.map((message) => message.id))
+      for (const id of attachmentsMapRef.current.keys()) {
+        if (!keptIds.has(id)) attachmentsMapRef.current.delete(id)
+      }
+
+      setUiMessages(nextUi)
+      onMessagesMutated?.(next)
+    },
+    [setUiMessages, onMessagesMutated]
+  )
+
+  const handleDelete = useCallback(
+    async (id: string) => {
+      if (!chatId) return
+
+      const index = messages.findIndex((message) => message.id === id)
+      if (index === -1) return
+
+      // A user message and the answer that directly follows it form a pair:
+      // deleting just the question would leave an orphaned answer.
+      const idsToDelete = [messages[index].id]
+      if (messages[index + 1]?.role === 'assistant') {
+        idsToDelete.push(messages[index + 1].id)
+      }
+
+      const deleted = new Set(idsToDelete)
+      const next = messages.filter((message) => !deleted.has(message.id))
+      const nextUi = uiMessages.filter((message) => !deleted.has(message.id))
+
+      try {
+        await deleteMessagesByIds(chatId, idsToDelete)
+      } catch (error) {
+        console.error('Failed to delete message:', error)
+        toast({ title: "Failed to delete message", status: "error" })
+        return
+      }
+
+      applyMessageMutation(next, nextUi)
+    },
+    [chatId, messages, uiMessages, applyMessageMutation]
+  )
+
+  const handleEdit = useCallback(
+    async (id: string, newText: string) => {
+      if (!chatId) return
+
+      const content = newText.trim()
+      const index = messages.findIndex((message) => message.id === id)
+      if (index === -1 || !content) return
+
+      // Editing invalidates everything after the edited message.
+      const edited: Message = { ...messages[index], content }
+      const next: Message[] = [...messages.slice(0, index), edited]
+      const nextUi: UIMessage[] = [
+        ...uiMessages.slice(0, index),
+        messageToUIMessage(edited),
+      ]
+
+      try {
+        await updateMessageContent(chatId, id, content, { truncateAfter: true })
+      } catch (error) {
+        console.error('Failed to update message:', error)
+        toast({ title: "Failed to update message", status: "error" })
+        return
+      }
+
+      applyMessageMutation(next, nextUi)
+
+      // Answer the edited question again. `setUiMessages` above updates the
+      // chat state synchronously, so `regenerate` sends the new text.
+      const options = await buildRegenerateOptions()
+      if (!options) return
+
+      try {
+        await regenerate(options)
+      } catch (error) {
+        handleError(error as Error)
+      }
+    },
+    [
+      chatId,
+      messages,
+      uiMessages,
+      applyMessageMutation,
+      buildRegenerateOptions,
+      regenerate,
+      handleError,
+    ]
+  )
+
+
+  // Handle input change
   const { setDraftValue } = useChatDraft(chatId)
   const handleInputChange = useCallback(
     (value: string) => {
       setInput(value)
       setDraftValue(value)
     },
-    [setInput, setDraftValue]
+    [setDraftValue]
   )
 
   // Merge messages with their stored attachments for display.
@@ -776,9 +704,9 @@ export function useChatCore({
   // Known soundness caveat: this reads a ref inside a memo keyed on `messages`,
   // so a write to the map that is NOT accompanied by a change to `messages`
   // would not be picked up until the next render. Every current writer (the
-  // initialMessages effect, handleFinish, the chatId effect) does change
-  // `messages`, so this holds in practice — but making the map reactive would
-  // be the real fix if a writer is ever added that does not.
+  // initialMessages effect, submit, the chatId effect) does change `messages`,
+  // so this holds in practice — but making the map reactive would be the real
+  // fix if a writer is ever added that does not.
   /* eslint-disable react-hooks/refs -- see the caveat above */
   const messagesWithAttachments = useMemo(() => {
     return messages.map(msg => {
@@ -798,18 +726,15 @@ export function useChatCore({
     // Chat state
     messages: messagesWithAttachments,
     input,
-    handleSubmit,
     status,
     error,
     reload: handleReload, // Use wrapped reload function
     stop,
-    setMessages,
+    setMessages: setUiMessages,
     setInput,
-    append,
     isAuthenticated,
     systemPrompt,
     hasSentFirstMessageRef,
-    streamData, // RAG sources and other custom data
 
     // Component state
     isSubmitting,
@@ -820,6 +745,8 @@ export function useChatCore({
     // Actions
     submit,
     handleReload,
+    handleDelete,
+    handleEdit,
     handleInputChange,
   }
 }

@@ -20,7 +20,6 @@ import { SettingsContent } from "./settings/settings-content"
 import { HistoryTrigger } from "../history/history-trigger"
 import { useRouter } from "next/navigation"
 import Image from "next/image"
-import Link from "next/link"
 import { APP_NAME } from "@/lib/config"
 import {
   useSidebar,

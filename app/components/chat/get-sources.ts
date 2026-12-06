@@ -1,7 +1,14 @@
-import type { Message as MessageAISDK } from "@ai-sdk/react"
+import type { MessagePart, SourcePart } from "@/app/types/message"
 import type { WebSource } from "./web-source-bubbles"
 
-export function getWebSources(parts: MessageAISDK["parts"]): WebSource[] {
+/** Narrow a tool result to the small structural surface this file reads. */
+function toolResult(result: unknown): Record<string, unknown> | null {
+  return result && typeof result === "object" && !Array.isArray(result)
+    ? (result as Record<string, unknown>)
+    : null
+}
+
+export function getWebSources(parts: MessagePart[] | undefined): WebSource[] {
   const sources: WebSource[] = []
 
   parts?.forEach((part) => {
@@ -9,56 +16,63 @@ export function getWebSources(parts: MessageAISDK["parts"]): WebSource[] {
 
     const { toolName, result } = part.toolInvocation
 
-    if (toolName === "web_search" && result?.results) {
-      result.results.forEach((r: { url: string; title: string }) => {
-        if (r.url) sources.push({ url: r.url, title: r.title || r.url })
-      })
+    if (toolName === "web_search") {
+      const results = toolResult(result)?.results
+      if (Array.isArray(results)) {
+        results.forEach((r: { url?: string; title?: string }) => {
+          if (r?.url) sources.push({ url: r.url, title: r.title || r.url })
+        })
+      }
     }
 
-    if (toolName === "read_page" && result?.url) {
-      sources.push({ url: result.url, title: result.title || result.url })
+    if (toolName === "read_page") {
+      const page = toolResult(result)
+      if (page?.url) {
+        sources.push({
+          url: page.url as string,
+          title: (page.title as string) || (page.url as string),
+        })
+      }
     }
   })
 
   return sources
 }
 
-export function getSources(parts: MessageAISDK["parts"]) {
-  const sources = parts
-    ?.filter(
-      (part) => part.type === "source" || part.type === "tool-invocation"
-    )
-    .map((part) => {
-      if (part.type === "source") {
-        return part.source
-      }
+export function getSources(
+  parts: MessagePart[] | undefined
+): SourcePart["source"][] {
+  const collected: unknown[] = []
 
-      if (
-        part.type === "tool-invocation" &&
-        part.toolInvocation.state === "result"
-      ) {
-        const result = part.toolInvocation.result
+  for (const part of parts ?? []) {
+    if (part.type === "source") {
+      collected.push(part.source)
+      continue
+    }
 
-        if (
-          part.toolInvocation.toolName === "summarizeSources" &&
-          result?.result?.[0]?.citations
-        ) {
-          return result.result.flatMap((item: { citations?: unknown[] }) => item.citations || [])
+    if (part.type !== "tool-invocation" || part.toolInvocation.state !== "result") {
+      continue
+    }
+
+    const { toolName, result } = part.toolInvocation
+
+    if (toolName === "summarizeSources") {
+      const summarized = toolResult(result)?.result
+      if (Array.isArray(summarized)) {
+        for (const item of summarized as Array<{ citations?: unknown[] }>) {
+          if (Array.isArray(item.citations)) collected.push(...item.citations)
         }
-
-        return Array.isArray(result) ? result.flat() : result
       }
+      continue
+    }
 
-      return null
-    })
-    .filter(Boolean)
-    .flat()
+    if (Array.isArray(result)) collected.push(...result.flat())
+    else collected.push(result)
+  }
 
-  const validSources =
-    sources?.filter(
-      (source) =>
-        source && typeof source === "object" && source.url && source.url !== ""
-    ) || []
-
-  return validSources
+  return collected.filter((source): source is SourcePart["source"] => {
+    if (!source || typeof source !== "object") return false
+    const url = (source as { url?: unknown }).url
+    return typeof url === "string" && url !== ""
+  })
 }

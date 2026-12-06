@@ -34,7 +34,6 @@ const HIDDEN_MODELS_STORAGE_KEY = "hidden-models"
 
 export function UserPreferencesProvider({
   children,
-  userId,
   initialPreferences
 }: {
   children: React.ReactNode

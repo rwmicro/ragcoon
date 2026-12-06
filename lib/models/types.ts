@@ -1,4 +1,6 @@
-import { LanguageModelV1 } from "ai"
+import type { LanguageModel } from "ai"
+
+export type ResolvedLanguageModel = Exclude<LanguageModel, string>
 
 type ModelConfig = {
   id: string // "gpt-4.1-nano" // same from AI SDKs
@@ -33,11 +35,11 @@ type ModelConfig = {
 
   icon?: string // e.g. "gpt-4", "claude", "mistral", or custom string
 
-  // apiSdk?: () => LanguageModelV1 // "openai("gpt-4.1-nano")"
+  // apiSdk?: () => LanguageModel // "openai("gpt-4.1-nano")"
   apiSdk?: (
     apiKey?: string,
     opts?: { enableSearch?: boolean }
-  ) => LanguageModelV1
+  ) => ResolvedLanguageModel
 
   accessible?: boolean // true if the model is accessible to the user
   isRAG?: boolean // true if this is a RAG model

@@ -19,6 +19,7 @@ import React, {
   useState,
 } from "react"
 import { createPortal } from "react-dom"
+import { useMounted } from "@/hooks/use-mounted"
 import useClickOutside from "./useClickOutside"
 
 export type MorphingDialogContextType = {
@@ -227,12 +228,7 @@ export type MorphingDialogContainerProps = {
 
 function MorphingDialogContainer({ children }: MorphingDialogContainerProps) {
   const { isOpen, uniqueId } = useMorphingDialog()
-  const [mounted, setMounted] = useState(false)
-
-  useEffect(() => {
-    setMounted(true)
-    return () => setMounted(false)
-  }, [])
+  const mounted = useMounted()
 
   if (!mounted) return null
 

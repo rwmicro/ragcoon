@@ -105,7 +105,7 @@ async function detectOllamaModels(): Promise<ModelConfig[]> {
         modelPage: `https://ollama.com/library/${modelName.split(":")[0]}`,
         icon: icon,
         apiSdk: (apiKey?: string) =>
-          openproviders(modelName as string, undefined, apiKey),
+          openproviders(modelName as string, apiKey),
       }
     })
   } catch (error) {
@@ -356,7 +356,7 @@ const staticOllamaModels: ModelConfig[] = [
     modelPage: "https://ollama.com/library/llama3.1",
     icon: "meta",
     apiSdk: (apiKey?: string) =>
-      openproviders("llama3.1:latest" as string, undefined, apiKey),
+      openproviders("llama3.1:latest" as string, apiKey),
   },
   {
     id: "qwen3:8b",
@@ -383,7 +383,7 @@ const staticOllamaModels: ModelConfig[] = [
     modelPage: "https://ollama.com/library/qwen3",
     icon: "qwen",
     apiSdk: (apiKey?: string) =>
-      openproviders("qwen3:8b" as string, undefined, apiKey),
+      openproviders("qwen3:8b" as string, apiKey),
   },
   {
     id: "qwen2.5-coder:latest",
@@ -411,7 +411,7 @@ const staticOllamaModels: ModelConfig[] = [
     modelPage: "https://ollama.com/library/qwen2.5-coder",
     icon: "qwen",
     apiSdk: (apiKey?: string) =>
-      openproviders("qwen2.5-coder:latest" as string, undefined, apiKey),
+      openproviders("qwen2.5-coder:latest" as string, apiKey),
   },
 ]
 

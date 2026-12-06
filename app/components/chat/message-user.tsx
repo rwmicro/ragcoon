@@ -16,7 +16,7 @@ import {
 } from "@/components/prompt-kit/message"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
-import { Message as MessageType } from "@ai-sdk/react"
+import type { Message as MessageType } from "@/app/types/message"
 import { Check, Copy, PencilSimple, Trash } from "@phosphor-icons/react"
 import Image from "next/image"
 import { useRef, useState } from "react"
@@ -33,7 +33,6 @@ export type MessageUserProps = {
   copied: boolean
   copyToClipboard: () => void
   onEdit: (id: string, newText: string) => void
-  onReload: () => void
   onDelete: (id: string) => void
   id: string
   className?: string
@@ -46,7 +45,6 @@ export function MessageUser({
   copied,
   copyToClipboard,
   onEdit,
-  onReload,
   onDelete,
   id,
   className,
@@ -66,10 +64,10 @@ export function MessageUser({
   }
 
   const handleSave = () => {
-    if (onEdit) {
+    const next = editInput.trim()
+    if (next && next !== children.trim()) {
       onEdit(id, editInput)
     }
-    onReload()
     setIsEditing(false)
   }
 

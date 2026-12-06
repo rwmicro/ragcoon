@@ -18,7 +18,6 @@ import {
     PopoverTrigger,
 } from "@/components/ui/popover"
 import { listCollections, RAGCollection, renameCollection, checkHealth } from "@/lib/api/rag"
-import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import {
     Dialog,
@@ -26,7 +25,6 @@ import {
     DialogHeader,
     DialogTitle,
     DialogFooter,
-    DialogClose,
 } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
 import { toast } from "sonner"
@@ -44,7 +42,6 @@ export function CollectionSelector({
 }: CollectionSelectorProps) {
     const [open, setOpen] = useState(false)
     const [collections, setCollections] = useState<RAGCollection[]>([])
-    const [isLoading, setIsLoading] = useState(false)
     const [renamingCollection, setRenamingCollection] = useState<RAGCollection | null>(null)
     const [newTitle, setNewTitle] = useState("")
     const [isRenaming, setIsRenaming] = useState(false)
@@ -58,14 +55,11 @@ export function CollectionSelector({
 
     useEffect(() => {
         const fetchCollections = async () => {
-            setIsLoading(true)
             try {
                 const result = await listCollections()
                 setCollections(result.collections)
             } catch (error) {
                 console.error("Failed to load collections", error)
-            } finally {
-                setIsLoading(false)
             }
         }
 
@@ -79,7 +73,7 @@ export function CollectionSelector({
         if (selectedCollectionId && collections.length === 0) {
             listCollections().then(res => setCollections(res.collections)).catch(console.error)
         }
-    }, [selectedCollectionId])
+    }, [selectedCollectionId, collections.length])
 
     const selectedCollection = collections.find(
         (collection) => collection.id === selectedCollectionId

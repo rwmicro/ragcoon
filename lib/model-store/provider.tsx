@@ -10,19 +10,7 @@ import {
   useMemo,
   useRef,
   useState,
-  useTransition,
 } from "react"
-
-type UserKeyStatus = {
-  openrouter: boolean
-  openai: boolean
-  mistral: boolean
-  google: boolean
-  perplexity: boolean
-  xai: boolean
-  anthropic: boolean
-  [key: string]: boolean // Allow for additional providers
-}
 
 type ModelContextType = {
   models: ModelConfig[]
@@ -37,7 +25,6 @@ export function ModelProvider({ children }: { children: React.ReactNode }) {
   const [models, setModels] = useState<ModelConfig[]>([])
 
   const [isLoading, setIsLoading] = useState(true)
-  const [isPending, startTransition] = useTransition()
 
   const fetchModels = useCallback(async () => {
     try {
@@ -130,7 +117,7 @@ export function ModelProvider({ children }: { children: React.ReactNode }) {
     return () => {
       mounted = false
     }
-  }, []) // Empty deps - only run once on mount
+  }, [fetchModels]) // Run once: `fetchModels` is stable
 
   // Listen for RAG model creation events
   const refreshModelsRef = useRef(refreshModels)

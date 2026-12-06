@@ -7,7 +7,7 @@ import { UserPreferencesProvider } from "@/lib/user-preference-store/provider"
 import { AISettingsProvider } from "@/lib/ai-settings-store/provider"
 import { RAGSettingsProvider } from "@/lib/rag-settings-store/provider"
 import { UserProvider } from "@/lib/user-store/provider"
-import { memo, Suspense, useEffect, useState } from "react"
+import { Suspense } from "react"
 import type { UserProfile } from "@/lib/user/types"
 
 /**

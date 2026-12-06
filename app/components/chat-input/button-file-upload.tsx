@@ -5,31 +5,20 @@ import {
 } from "@/components/prompt-kit/file-upload"
 import { Button } from "@/components/ui/button"
 import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover"
-import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { useModel } from "@/lib/model-store/provider"
 import { FileArrowUp, Paperclip } from "@phosphor-icons/react"
 import React from "react"
 
 type ButtonFileUploadProps = {
   onFileUpload: (files: File[]) => void
-  model: string
 }
 
 export function ButtonFileUpload({
   onFileUpload,
-  model,
 }: ButtonFileUploadProps) {
-  const { models } = useModel()
-  const currentModel = models.find((m) => m.id === model)
-
 
   return (
     <FileUpload

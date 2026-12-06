@@ -8,9 +8,8 @@ import {
   PromptInputTextarea,
 } from "@/components/prompt-kit/prompt-input"
 import { Button } from "@/components/ui/button"
-import { useModel } from "@/lib/model-store/provider"
 import { ArrowUpIcon, StopIcon } from "@phosphor-icons/react"
-import { useCallback, useEffect, useMemo, useRef } from "react"
+import { useCallback, useEffect, useRef } from "react"
 // import { PromptSystem } from "../suggestions/prompt-system"
 import { ButtonFileUpload } from "./button-file-upload"
 import { ButtonSearch } from "./button-search"
@@ -20,7 +19,6 @@ import { useRAG } from "@/hooks/useRAG"
 import { QueryMode, QueryModeSelector } from "./query-mode-selector"
 import { useRAGSettings } from "@/lib/rag-settings-store"
 import type { RAGSettings } from "@/lib/rag-settings-store"
-import { Badge } from "@/components/ui/badge"
 import { Cpu } from "@phosphor-icons/react"
 
 type ChatInputProps = {
@@ -61,13 +59,9 @@ export function ChatInput({
   queryMode,
   onQueryModeChange,
 }: ChatInputProps) {
-  const { models } = useModel()
   const { activeCollectionId, setActiveCollectionId } = useRAG()
   const ragSettingsStore = useRAGSettings() as { settings: RAGSettings }
 
-  const selectModelConfig = models.find((m) => m.id === selectedModel)
-  // Enable web search for all models instead of checking webSearch capability
-  const hasSearchSupport = true
   const isOnlyWhitespace = (text: string) => !/[^\s]/.test(text)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
@@ -191,10 +185,7 @@ export function ChatInput({
           />
           <PromptInputActions className="mt-3 w-full justify-between p-2">
             <div className="flex gap-2 items-center flex-wrap">
-              <ButtonFileUpload
-                onFileUpload={onFileUpload}
-                model={selectedModel}
-              />
+              <ButtonFileUpload onFileUpload={onFileUpload} />
               <ModelSelector
                 selectedModelId={selectedModel}
                 setSelectedModelId={onSelectModel}

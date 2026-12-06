@@ -1,8 +1,12 @@
 import { getAllModels } from "@/lib/models"
+import { requireLocalRequest } from "@/lib/local-only"
 import { generateText, wrapLanguageModel, extractReasoningMiddleware } from "ai"
 import { logger } from "@/lib/logger"
 
 export async function POST(req: Request) {
+  const denied = requireLocalRequest(req)
+  if (denied) return denied
+
   try {
     const { message, model } = await req.json()
 
@@ -27,7 +31,7 @@ export async function POST(req: Request) {
     const { text } = await generateText({
       model: sdkModel,
       prompt: `Generate a concise title (3-5 words max) for a conversation that starts with this message. Reply with ONLY the title, no quotes, no punctuation, no explanation:\n\n${message.slice(0, 500)}`,
-      maxTokens: 15,
+      maxOutputTokens: 15,
       temperature: 0.3,
     })
 

@@ -1,8 +1,7 @@
 "use client"
 
 import { toast } from "@/components/ui/toast"
-import { getOrCreateGuestUserId } from "@/lib/api"
-import { createContext, useContext, useEffect, useMemo, useRef, useState, useTransition } from "react"
+import { createContext, startTransition, useContext, useEffect, useRef, useState } from "react"
 import { MODEL_DEFAULT, SYSTEM_PROMPT_DEFAULT } from "../../config"
 import type { Chats } from "../types"
 import {
@@ -47,7 +46,6 @@ export function useChats() {
 }
 
 export function ChatsProvider({
-  userId,
   children,
 }: {
   userId?: string
@@ -55,14 +53,9 @@ export function ChatsProvider({
 }) {
   const [isLoading, setIsLoading] = useState(true)
   const [chats, setChats] = useState<Chats[]>([])
-  const [effectiveUserId, setEffectiveUserId] = useState<string | null>(null)
+  // Single-user local mode: the id is a constant, not state derived from a prop.
+  const effectiveUserId = "local-user"
   const refreshInProgressRef = useRef(false)
-  const [isPending, startTransition] = useTransition()
-
-  useEffect(() => {
-    // Always use 'local-user' for single-user local mode
-    setEffectiveUserId('local-user')
-  }, [userId])
 
   useEffect(() => {
     if (!effectiveUserId) return
@@ -238,8 +231,9 @@ export function ChatsProvider({
     setChats(sorted)
   }
 
-  // Memoize context value to prevent unnecessary re-renders
-  const contextValue = useMemo(() => ({
+  // The callbacks are recreated on each render anyway, so memoizing this object
+  // would not prevent any re-render.
+  const contextValue = {
     chats,
     refresh,
     updateTitle,
@@ -251,7 +245,7 @@ export function ChatsProvider({
     updateChatModel,
     bumpChat,
     isLoading,
-  }), [chats, isLoading]) // Only recreate when chats or isLoading changes
+  }
 
   return (
     <ChatsContext.Provider value={contextValue}>

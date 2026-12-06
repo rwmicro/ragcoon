@@ -59,11 +59,7 @@ async function fileToDataURL(file: File): Promise<string> {
   })
 }
 
-export async function processFiles(
-  files: File[],
-  chatId: string,
-  userId: string
-): Promise<Attachment[]> {
+export async function processFiles(files: File[]): Promise<Attachment[]> {
   const attachments: Attachment[] = []
 
   for (const file of files) {
@@ -103,7 +99,7 @@ export class FileUploadLimitError extends Error {
   }
 }
 
-export async function checkFileUploadLimit(userId: string) {
+export async function checkFileUploadLimit() {
   // SQLite-only mode: no upload limits enforced for local usage
   return 0
 }

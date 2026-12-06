@@ -3,25 +3,23 @@
 import { toast } from "@/components/ui/toast"
 import { useChatSession } from "@/lib/chat-store/session/provider"
 // Cache functionality removed
-import type { Message as MessageAISDK } from "ai"
+import type { Message } from "@/app/types/message"
 import { createContext, useContext, useEffect, useRef, useState } from "react"
 import { writeToIndexedDB } from "../persist"
 import {
   addMessage,
-  cacheMessages,
   clearMessagesForChat,
-  getCachedMessages,
   getMessagesFromDb,
   setMessages as saveMessages,
 } from "./api"
 
 interface MessagesContextType {
-  messages: MessageAISDK[]
+  messages: Message[]
   isLoading: boolean
-  setMessages: React.Dispatch<React.SetStateAction<MessageAISDK[]>>
+  setMessages: React.Dispatch<React.SetStateAction<Message[]>>
   refresh: () => Promise<void>
-  saveAllMessages: (messages: MessageAISDK[]) => Promise<void>
-  cacheAndAddMessage: (message: MessageAISDK) => Promise<void>
+  saveAllMessages: (messages: Message[]) => Promise<void>
+  cacheAndAddMessage: (message: Message) => Promise<void>
   resetMessages: () => Promise<void>
   deleteMessages: () => Promise<void>
 }
@@ -36,24 +34,24 @@ export function useMessages() {
 }
 
 export function MessagesProvider({ children }: { children: React.ReactNode }) {
-  const [messages, setMessages] = useState<MessageAISDK[]>([])
+  const [messages, setMessages] = useState<Message[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const { chatId } = useChatSession()
   const currentChatIdRef = useRef<string | null>(null)
 
   useEffect(() => {
-    // Reset on chatId change
-    if (chatId === null) {
-      setMessages([])
-      setIsLoading(false)
-      currentChatIdRef.current = null
-      return
-    }
-
-    if (!chatId) return
-
     // Always load when chatId changes
     const load = async () => {
+      // Reset on chatId change
+      if (chatId === null) {
+        setMessages([])
+        setIsLoading(false)
+        currentChatIdRef.current = null
+        return
+      }
+
+      if (!chatId) return
+
       // Store the chatId we're loading for
       const loadingChatId = chatId
       currentChatIdRef.current = loadingChatId
@@ -96,7 +94,7 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
     }
   }
 
-  const cacheAndAddMessage = async (message: MessageAISDK) => {
+  const cacheAndAddMessage = async (message: Message) => {
     if (!chatId) return
 
     try {
@@ -116,7 +114,7 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
     }
   }
 
-  const saveAllMessages = async (newMessages: MessageAISDK[]) => {
+  const saveAllMessages = async (newMessages: Message[]) => {
     // Handle the case where chatId is null (e.g., first time user opens chat before it's created)
     if (!chatId) {
       console.warn(

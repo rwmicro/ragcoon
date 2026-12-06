@@ -141,7 +141,7 @@ function useRagDashboardState() {
       await deleteCollection(id)
       toast.success("Collection deleted")
       fetchCollections()
-    } catch (error) {
+    } catch {
       toast.error("Failed to delete collection")
     }
   }
@@ -149,7 +149,7 @@ function useRagDashboardState() {
   const handleTestConnection = async () => {
     setIsTestingConnection(true)
     try {
-      const response = await fetch("http://localhost:11434/api/tags")
+      const response = await fetch("/api/ollama/tags")
       if (response.ok) {
         setConnectionStatus("success")
         toast.success("Ollama connection successful")
@@ -157,7 +157,7 @@ function useRagDashboardState() {
         setConnectionStatus("error")
         toast.error("Ollama connection failed")
       }
-    } catch (error) {
+    } catch {
       setConnectionStatus("error")
       toast.error("Could not connect to Ollama")
     } finally {

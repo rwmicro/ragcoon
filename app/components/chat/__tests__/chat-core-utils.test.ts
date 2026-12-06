@@ -1,59 +1,8 @@
 import {
-  mergeRagSettings,
   normalizeChatErrorMessage,
   setBounded,
   stripAttachments,
 } from "../chat-core-utils"
-import type { AISettings } from "@/lib/ai-settings-store/provider"
-
-const aiSettings = {
-  enableGraphRAG: true,
-  graphExpansionDepth: 2,
-  graphAlpha: 0.5,
-  enableHyDE: false,
-  hydeFusion: "rrf",
-  numHypotheticalDocs: 3,
-  enableMultiQuery: true,
-  numQueryVariations: 4,
-  enableMultilingual: true,
-  queryLanguage: "fr",
-  useMultilingualEmbeddings: true,
-  useMultilingualBM25: false,
-  useMultilingualHyDE: false,
-  useMultilingualClassifier: true,
-  detectLanguage: true,
-  enableMultiHop: false,
-  maxHops: 2,
-  enableContrastive: true,
-  enableMMR: true,
-  mmrLambda: 0.7,
-  enableAdaptiveAlpha: false,
-} as unknown as AISettings
-
-describe("mergeRagSettings", () => {
-  it("maps the camelCase UI settings onto the backend's snake_case payload", () => {
-    const merged = mergeRagSettings({}, aiSettings)
-
-    expect(merged.use_graph_rag).toBe(true)
-    expect(merged.graph_expansion_depth).toBe(2)
-    expect(merged.query_language).toBe("fr")
-    expect(merged.enable_mmr).toBe(true)
-    expect(merged.mmr_lambda).toBe(0.7)
-  })
-
-  it("keeps RAG settings that the AI settings do not override", () => {
-    const merged = mergeRagSettings({ top_k: 12, custom: "keep" }, aiSettings)
-
-    expect(merged.top_k).toBe(12)
-    expect(merged.custom).toBe("keep")
-  })
-
-  it("lets the AI settings win over a colliding RAG setting", () => {
-    const merged = mergeRagSettings({ use_graph_rag: false }, aiSettings)
-
-    expect(merged.use_graph_rag).toBe(true)
-  })
-})
 
 describe("stripAttachments", () => {
   it("removes experimental_attachments, which the SDK would turn into tool_result parts", () => {

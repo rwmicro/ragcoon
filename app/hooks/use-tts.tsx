@@ -24,7 +24,7 @@ export function useTTS(apiUrl?: string) {
     audioSourcesRef.current.forEach((source) => {
       try {
         source.stop()
-      } catch (e) {
+      } catch {
         // Ignore if already stopped
       }
     })

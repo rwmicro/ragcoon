@@ -4,10 +4,9 @@ import {
 } from "@/components/prompt-kit/chat-container"
 import { Loader } from "@/components/prompt-kit/loader"
 import { ScrollButton } from "@/components/prompt-kit/scroll-button"
-import { Message as MessageType } from "@ai-sdk/react"
+import type { Message as MessageType } from "@/app/types/message"
 import { memo, useRef } from "react"
 import { Message } from "./message"
-import type { JSONValue } from "ai"
 
 type ConversationProps = {
   messages: MessageType[]
@@ -16,9 +15,7 @@ type ConversationProps = {
   onEdit: (id: string, newText: string) => void
   onReload: () => void
   onQuote?: (text: string, messageId: string) => void
-  currentModel?: string
   chatId?: string | null
-  streamData?: JSONValue[]
 }
 
 export const Conversation = memo(function Conversation({
@@ -28,9 +25,7 @@ export const Conversation = memo(function Conversation({
   onEdit,
   onReload,
   onQuote,
-  currentModel,
   chatId,
-  streamData,
 }: ConversationProps) {
   const initialMessageCount = useRef(messages.length)
 
@@ -75,8 +70,6 @@ export const Conversation = memo(function Conversation({
                 parts={message.parts}
                 status={isLast ? status : "ready"}
                 onQuote={onQuote}
-                currentModel={currentModel}
-                streamData={isLast ? streamData : undefined}
                 chatId={chatId}
               >
                 {message.content}

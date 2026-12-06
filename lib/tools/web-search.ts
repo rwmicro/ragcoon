@@ -11,7 +11,7 @@ const getClient = () => {
 export const webSearchTool = tool({
   description:
     "Search the web for current information, news, facts, or any topic that requires up-to-date knowledge. Use this when the user asks about recent events, current information, or anything you don't have knowledge about.",
-  parameters: z.object({
+  inputSchema: z.object({
     query: z.string().describe("The search query — be specific and concise"),
     maxResults: z.coerce
       .number()
@@ -62,7 +62,7 @@ export const webSearchTool = tool({
 export const webPageReaderTool = tool({
   description:
     "Read and extract the full content of a web page from a given URL. Use this when the user provides a URL and wants to know what's on the page, or when you need to read the full content of a specific page found in search results.",
-  parameters: z.object({
+  inputSchema: z.object({
     url: z.string().url().describe("The full URL of the web page to read"),
   }),
   execute: async ({ url }) => {

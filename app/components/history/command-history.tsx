@@ -26,11 +26,10 @@ import {
 } from "@/components/ui/tooltip"
 import { useChatSession } from "@/lib/chat-store/session/provider"
 import type { Chats } from "@/lib/chat-store/types"
-import { useUserPreferences } from "@/lib/user-preference-store/provider"
 import { cn } from "@/lib/utils"
 import { Check, ChatCircleText, PencilSimple, TrashSimple, X } from "@phosphor-icons/react"
 import { useRouter } from "next/navigation"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 
 type MessageHit = {
   chatId: string
@@ -320,7 +319,6 @@ export function CommandHistory({
 }: CommandHistoryProps) {
   const { chatId } = useChatSession()
   const router = useRouter()
-  const { preferences } = useUserPreferences()
 
   const [searchQuery, setSearchQuery] = useState("")
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -329,7 +327,10 @@ export function CommandHistory({
   const [messageHits, setMessageHits] = useState<MessageHit[]>([])
   const [isSearchingMessages, setIsSearchingMessages] = useState(false)
 
-  // Debounced message content search against /api/search
+  // Debounced message content search against /api/search.
+  // Resetting the results synchronously for a short query is intentional: the
+  // alternative is briefly showing stale hits for a different query.
+  /* eslint-disable react-hooks/set-state-in-effect -- debounced external search */
   useEffect(() => {
     const query = searchQuery.trim()
     if (query.length < 2) {
@@ -367,6 +368,7 @@ export function CommandHistory({
       clearTimeout(t)
     }
   }, [searchQuery])
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   // Prefetching is a side effect and belongs in an effect, not in render
   // behind a ref guard. Keying on `isHistory` gives the same "once per open"

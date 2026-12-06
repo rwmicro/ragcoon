@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useCallback, useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -56,7 +56,7 @@ export function DialogEditCollection({
   const embeddingModels = ollamaModels.filter((model) => model.id.includes("embed"))
 
 
-  const loadCollection = async () => {
+  const loadCollection = useCallback(async () => {
     setLoading(true)
     try {
       const data = await getCollection(collectionId)
@@ -69,14 +69,15 @@ export function DialogEditCollection({
     } finally {
       setLoading(false)
     }
-  }
+  }, [collectionId, setIsOpen])
 
   // Load collection data
   useEffect(() => {
     if (isOpen && collectionId) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- load collection when the dialog opens
       loadCollection()
     }
-  }, [isOpen, collectionId])
+  }, [isOpen, collectionId, loadCollection])
 
   const handleSave = async () => {
     if (!collection) return

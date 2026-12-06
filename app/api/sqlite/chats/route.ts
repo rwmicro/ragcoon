@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getDb } from '@/lib/db'
+import { requireLocalRequest } from '@/lib/local-only'
 import { logger } from '@/lib/logger'
 
 export async function POST(req: NextRequest) {
+  const denied = requireLocalRequest(req)
+  if (denied) return denied
+
   try {
     const body = await req.json()
-    const { action, userId, id, data } = body
+    const { action, id, data } = body
 
     const db = await getDb()
 

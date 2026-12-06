@@ -1,24 +1,8 @@
 import { createOpenAI } from "@ai-sdk/openai"
-import type { LanguageModelV1 } from "@ai-sdk/provider"
+import type { ResolvedLanguageModel } from "@/lib/models/types"
 import { getLMStudioBaseUrl, getOllamaBaseUrl } from "@/lib/server-config"
 import { getProviderForModel } from "./provider-map"
-import type {
-  LMStudioModel,
-  OllamaModel,
-  Provider,
-  SupportedModel,
-} from "./types"
-
-type OllamaProviderSettings = Parameters<ReturnType<typeof createOpenAI>>[1] // Ollama uses OpenAI-compatible API
-type LMStudioProviderSettings = OllamaProviderSettings
-
-type ModelSettings<T extends SupportedModel> = T extends OllamaModel
-  ? OllamaProviderSettings
-  : T extends LMStudioModel
-    ? LMStudioProviderSettings
-    : never
-
-export type OpenProvidersOptions<T extends SupportedModel> = ModelSettings<T>
+import type { LMStudioModel, OllamaModel, Provider, SupportedModel } from "./types"
 
 // Get Ollama base URL from environment or use default
 const getOllamaBaseURL = () => {
@@ -177,26 +161,19 @@ const createLMStudioProvider = () => {
 
 export function openproviders<T extends SupportedModel>(
   modelId: T,
-  settings?: OpenProvidersOptions<T>,
   apiKey?: string,
   providerOverride?: Provider
-): LanguageModelV1 {
+): ResolvedLanguageModel {
   const provider = providerOverride ?? getProviderForModel(modelId)
 
   if (provider === "ollama") {
     const ollamaProvider = createOllamaProvider()
-    return ollamaProvider(
-      modelId as OllamaModel,
-      settings as OllamaProviderSettings
-    )
+    return ollamaProvider(modelId as OllamaModel)
   }
 
   if (provider === "lmstudio") {
     const lmstudioProvider = createLMStudioProvider()
-    return lmstudioProvider(
-      modelId as LMStudioModel,
-      settings as LMStudioProviderSettings
-    )
+    return lmstudioProvider(modelId as LMStudioModel)
   }
 
   throw new Error(`Unsupported model: ${modelId}.`)

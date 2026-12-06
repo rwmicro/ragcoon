@@ -1,73 +1,12 @@
-import createDOMPurify from "dompurify"
-
-// Initialize DOMPurify differently for server vs client
-let DOMPurify: ReturnType<typeof createDOMPurify>
-
-if (typeof window === 'undefined') {
-  // Server-side: use JSDOM. This require stays lazy on purpose — a static
-  // import would pull jsdom (and its transitive deps) into the client bundle
-  // even though this branch never runs there.
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { JSDOM } = require("jsdom")
-  const jsdomWindow = new JSDOM("").window
-  DOMPurify = createDOMPurify(
-    jsdomWindow as unknown as Parameters<typeof createDOMPurify>[0]
-  )
-} else {
-  // Client-side: use native window
-  DOMPurify = createDOMPurify(window)
-}
-
-// Strict configuration for user input
-const STRICT_CONFIG = {
-  ALLOWED_TAGS: ['b', 'i', 'em', 'strong', 'a', 'p', 'br', 'ul', 'ol', 'li', 'code', 'pre', 'blockquote'],
-  ALLOWED_ATTR: ['href', 'title', 'target'],
-  ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i,
-  ALLOW_DATA_ATTR: false,
-  ALLOW_UNKNOWN_PROTOCOLS: false,
-  SAFE_FOR_TEMPLATES: true,
-  RETURN_TRUSTED_TYPE: false,
-}
-
-// Very strict configuration for RAG content
-const RAG_CONFIG = {
-  ALLOWED_TAGS: ['p', 'br', 'code', 'pre'],
-  ALLOWED_ATTR: [],
-  ALLOW_DATA_ATTR: false,
-  ALLOW_UNKNOWN_PROTOCOLS: false,
-  SAFE_FOR_TEMPLATES: true,
-  KEEP_CONTENT: true, // Preserve text content even if tags are stripped
-}
-
-export function sanitizeUserInput(input: string): string {
-  if (!input || typeof input !== 'string') {
-    return ''
-  }
-
-  // Limit input length to prevent DoS
-  const MAX_LENGTH = 100000
-  if (input.length > MAX_LENGTH) {
-    console.warn(`Input truncated from ${input.length} to ${MAX_LENGTH} characters`)
-    input = input.substring(0, MAX_LENGTH)
-  }
-
-  return DOMPurify.sanitize(input, STRICT_CONFIG)
-}
-
-export function sanitizeRagContent(content: string): string {
-  if (!content || typeof content !== 'string') {
-    return ''
-  }
-
-  // More lenient length for RAG content but still limited
-  const MAX_LENGTH = 500000
-  if (content.length > MAX_LENGTH) {
-    console.warn(`RAG content truncated from ${content.length} to ${MAX_LENGTH} characters`)
-    content = content.substring(0, MAX_LENGTH)
-  }
-
-  return DOMPurify.sanitize(content, RAG_CONFIG)
-}
+/**
+ * Filename sanitisation for uploads.
+ *
+ * User message content is *not* sanitised here. Messages are rendered as
+ * Markdown (react-markdown escapes raw HTML), and sanitising the raw text at
+ * write time corrupted stored messages: `a < b` became `a &lt; b` and inline
+ * code such as `const x = "<div>"` was stripped to `const x = ""`. Length
+ * limits are enforced at the API/config layer instead.
+ */
 
 const ALLOWED_EXTENSIONS = new Set([
   // Images
@@ -90,7 +29,7 @@ export function sanitizeFileName(fileName: string): string {
   // Remove any path traversal attempts
   const sanitized = fileName
     .replace(/\.\./g, '')
-    .replace(/[\/\\]/g, '_')
+    .replace(/[/\\]/g, '_')
     .replace(/[^a-zA-Z0-9._-]/g, '_')
     .substring(0, 255)
 

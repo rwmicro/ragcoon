@@ -31,7 +31,7 @@ const geistMono = localFont({
 export const metadata: Metadata = {
   title: "RagCoon",
   description:
-    "RagCoon is the open-source interface for AI chat. Multi-model, BYOK-ready, and fully self-hostable. Use Claude, OpenAI, Gemini, local models, and more, all in one place.",
+    "RagCoon is a local-first RAG workspace: ingest your documents, query them with local models (Ollama, LM Studio), and keep every conversation on your machine.",
   applicationName: "RagCoon",
   // Installed on iOS, where the manifest's display mode is ignored.
   appleWebApp: {
@@ -61,11 +61,6 @@ export default async function RootLayout({
 
   return (
     <html lang="en" suppressHydrationWarning>
-      <head>
-        {/* Preconnect to Ollama endpoint for faster API calls */}
-        <link rel="preconnect" href="http://localhost:11434" />
-        <link rel="dns-prefetch" href="http://localhost:11434" />
-      </head>
       {isOfficialDeployment ? (
         <Script
           defer

@@ -6,11 +6,12 @@ import {
 } from "@/components/prompt-kit/message"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import { decodeBase64Utf8 } from "@/lib/base64"
 import { useUserPreferences } from "@/lib/user-preference-store/provider"
 import { useFeedbackStore } from "@/lib/feedback-store"
 import { cn } from "@/lib/utils"
-import type { Message as MessageAISDK } from "@ai-sdk/react"
-import { ArrowClockwise, Check, Copy, SpeakerHigh, Stop, Database, X, CaretDown, CaretRight, ThumbsUp, ThumbsDown, Warning, Lightbulb, PushPin } from "@phosphor-icons/react"
+import type { Message as MessageAISDK, MessagePart, ToolInvocationUIPart } from "@/app/types/message"
+import { ArrowClockwise, Check, Copy, SpeakerHigh, Stop, Database, X, CaretDown, CaretRight, ThumbsUp, ThumbsDown, Warning, PushPin } from "@phosphor-icons/react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { getSources, getWebSources } from "./get-sources"
@@ -24,7 +25,7 @@ import { SearchImages } from "./search-images"
 import { SourcesList } from "./sources-list"
 import { ToolInvocation } from "./tool-invocation"
 import { useAssistantMessageSelection } from "./useAssistantMessageSelection"
-import type { Attachment } from "@ai-sdk/ui-utils"
+import type { Attachment } from "@/lib/file-handling"
 import { useTTS } from "@/app/hooks/use-tts"
 import { useExport } from "@/app/hooks/use-export"
 import { Export } from "@phosphor-icons/react"
@@ -41,7 +42,6 @@ type ExtractedSource = {
 type MessageAssistantProps = {
   children: string
   isLast?: boolean
-  hasScrollAnchor?: boolean
   copied?: boolean
   copyToClipboard?: () => void
   onReload?: () => void
@@ -51,14 +51,12 @@ type MessageAssistantProps = {
   messageId: string
   onQuote?: (text: string, messageId: string) => void
   attachments?: Attachment[]
-  ragModelName?: string
   chatId?: string
 }
 
 export function MessageAssistant({
   children,
   isLast,
-  hasScrollAnchor,
   copied,
   copyToClipboard,
   onReload,
@@ -68,26 +66,29 @@ export function MessageAssistant({
   messageId,
   onQuote,
   attachments,
-  ragModelName,
   chatId,
 }: MessageAssistantProps) {
   const { preferences } = useUserPreferences()
   const { speak, stop, isPlaying } = useTTS()
   const { getFeedback, addFeedback, updateFeedback } = useFeedbackStore()
   const feedback = getFeedback(messageId)
-  const { exportAsMarkdown, copyConversationLink } = useExport()
+  const { exportAsMarkdown } = useExport()
   const sources = useMemo(() => getSources(parts), [parts])
   const webSources = useMemo(() => getWebSources(parts), [parts])
   const toolInvocationParts = useMemo(
-    () => parts?.filter((part) => part.type === "tool-invocation"),
+    () =>
+      parts?.filter(
+        (part): part is ToolInvocationUIPart =>
+          part.type === "tool-invocation"
+      ),
     [parts]
   )
-  const hasWebSearchTool = useMemo(
-    () => toolInvocationParts?.some((part) => part.toolInvocation?.toolName === "web_search"),
-    [toolInvocationParts]
-  )
   const reasoningParts = useMemo(
-    () => parts?.find((part) => part.type === "reasoning"),
+    () =>
+      parts?.find(
+        (part): part is Extract<MessagePart, { type: "reasoning" }> =>
+          part.type === "reasoning"
+      ),
     [parts]
   )
 
@@ -104,7 +105,7 @@ export function MessageAssistant({
           if (!url) return []
           if (url.startsWith('data:')) {
             const base64Data = url.split(',')[1]
-            if (base64Data) return JSON.parse(atob(base64Data)) as ExtractedSource[]
+            if (base64Data) return JSON.parse(decodeBase64Utf8(base64Data)) as ExtractedSource[]
           }
           return JSON.parse(url) as ExtractedSource[]
         } catch {
@@ -147,26 +148,29 @@ export function MessageAssistant({
     }
   }, [openSourceIndex])
 
-  const searchImageResults = useMemo(
-    () =>
-      parts
-        ?.filter(
-          (part) =>
-            part.type === "tool-invocation" &&
-            part.toolInvocation?.state === "result" &&
-            part.toolInvocation?.toolName === "imageSearch" &&
-            part.toolInvocation?.result?.content?.[0]?.type === "images"
+  const searchImageResults = useMemo(() => {
+    const results: Array<{ title: string; imageUrl: string; sourceUrl: string }> = []
+
+    for (const part of toolInvocationParts ?? []) {
+      const { toolName, state, result } = part.toolInvocation
+      if (state !== "result" || toolName !== "imageSearch") continue
+
+      const content = (result as { content?: Array<{ type?: string; results?: unknown }> })
+        ?.content
+      const first = content?.[0]
+      if (first?.type === "images" && Array.isArray(first.results)) {
+        results.push(
+          ...(first.results as Array<{
+            title: string
+            imageUrl: string
+            sourceUrl: string
+          }>)
         )
-        .flatMap((part) =>
-          part.type === "tool-invocation" &&
-            part.toolInvocation?.state === "result" &&
-            part.toolInvocation?.toolName === "imageSearch" &&
-            part.toolInvocation?.result?.content?.[0]?.type === "images"
-            ? (part.toolInvocation?.result?.content?.[0]?.results ?? [])
-            : []
-        ) ?? [],
-    [parts]
-  )
+      }
+    }
+
+    return results
+  }, [toolInvocationParts])
 
   const isQuoteEnabled = true
   const messageRef = useRef<HTMLDivElement>(null)
@@ -219,12 +223,6 @@ export function MessageAssistant({
       },
     ], "Assistant Response")
   }, [children, exportAsMarkdown])
-
-  const handleCopyLink = useCallback(() => {
-    if (chatId) {
-      copyConversationLink(chatId)
-    }
-  }, [chatId, copyConversationLink])
 
   const avgSourceScore = useMemo(
     () => ragSources.length > 0

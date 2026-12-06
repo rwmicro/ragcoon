@@ -25,8 +25,6 @@ type ExportedChat = {
   messages: ExportedMessage[]
 }
 
-type ImportPayload = ExportedChat | ExportedChat[] | { chats: ExportedChat[] }
-
 const VALID_ROLES = new Set(["user", "assistant", "system"])
 
 function normalizePayload(raw: unknown): ExportedChat[] {

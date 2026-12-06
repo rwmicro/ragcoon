@@ -1,6 +1,6 @@
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
-import type { FeedbackStore, MessageFeedback, FeedbackType } from "./types"
+import type { FeedbackStore, MessageFeedback } from "./types"
 import { DEFAULT_FEEDBACK_STORE } from "./types"
 
 interface FeedbackStoreActions {
@@ -49,8 +49,9 @@ export const useFeedbackStore = create<FeedbackStore & FeedbackStoreActions>()(
 
       removeFeedback: (messageId) => {
         set((state) => {
-          const { [messageId]: removed, ...rest } = state.feedbacks
-          return { feedbacks: rest }
+          const feedbacks = { ...state.feedbacks }
+          delete feedbacks[messageId]
+          return { feedbacks }
         })
       },
 

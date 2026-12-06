@@ -12,7 +12,6 @@ import {
   DEFAULT_RETRIEVAL_SETTINGS,
   DEFAULT_INGESTION_SETTINGS,
   DEFAULT_LLM_SETTINGS,
-  DEFAULT_UI_SETTINGS,
 } from "./types"
 
 export interface RAGSettingsStore {
@@ -45,7 +44,7 @@ export interface RAGSettingsStore {
 
 export const useRAGSettingsStore = create<RAGSettingsStore>()(
   persist(
-    (set, get) => ({
+    (set) => ({
       settings: DEFAULT_RAG_SETTINGS,
 
       updateRetrievalSettings: (newSettings) =>

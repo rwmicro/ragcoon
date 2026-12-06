@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { nanoid } from 'nanoid'
 import { getDb } from '@/lib/db'
+import { requireLocalRequest } from '@/lib/local-only'
 import { logger } from '@/lib/logger'
 
 const VALID_ROLES = ['user', 'assistant', 'system'] as const
 
 export async function POST(req: NextRequest) {
+  const denied = requireLocalRequest(req)
+  if (denied) return denied
+
   try {
     const body = await req.json()
     const { action, chatId, data, limit, offset } = body
@@ -48,7 +51,7 @@ export async function POST(req: NextRequest) {
             }
 
             return {
-              id: msg.id ? msg.id.toString() : nanoid(),
+              id: msg.id ? msg.id.toString() : crypto.randomUUID(),
               role: msg.role,
               content: msg.content,
               createdAt: new Date(msg.created_at),
@@ -70,7 +73,7 @@ export async function POST(req: NextRequest) {
             )
           }
 
-          const messageId = data.id || nanoid()
+          const messageId = data.id || crypto.randomUUID()
           await db.run(
             `INSERT OR IGNORE INTO messages (id, chat_id, content, role, user_id, model, parts, experimental_attachments, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -100,7 +103,7 @@ export async function POST(req: NextRequest) {
           )
           try {
             for (const message of data) {
-              const messageId = message.id || nanoid()
+              const messageId = message.id || crypto.randomUUID()
               await stmt.run(
                 messageId,
                 chatId,
@@ -120,6 +123,49 @@ export async function POST(req: NextRequest) {
             await db.exec('ROLLBACK')
             throw txError
           }
+          return NextResponse.json({ success: true })
+        }
+
+        case 'delete': {
+          const ids = (data as { ids?: unknown })?.ids
+          if (!chatId || !Array.isArray(ids) || ids.length === 0) {
+            return NextResponse.json({ success: false, error: 'Missing required fields: chatId or data.ids' }, { status: 400 })
+          }
+          const safeIds = ids.filter((id): id is string => typeof id === 'string')
+          if (safeIds.length === 0) {
+            return NextResponse.json({ success: false, error: 'data.ids must contain message ids' }, { status: 400 })
+          }
+          const placeholders = safeIds.map(() => '?').join(', ')
+          await db.run(
+            `DELETE FROM messages WHERE chat_id = ? AND id IN (${placeholders})`,
+            [chatId, ...safeIds]
+          )
+          return NextResponse.json({ success: true })
+        }
+
+        case 'update': {
+          const messageId = (data as { id?: unknown })?.id
+          const content = (data as { content?: unknown })?.content
+          const truncateAfter = (data as { truncateAfter?: unknown })?.truncateAfter
+          if (!chatId || typeof messageId !== 'string' || typeof content !== 'string') {
+            return NextResponse.json({ success: false, error: 'Missing required fields: chatId, data.id or data.content' }, { status: 400 })
+          }
+
+          await db.run(
+            `UPDATE messages SET content = ?, parts = NULL WHERE chat_id = ? AND id = ?`,
+            [content, chatId, messageId]
+          )
+
+          // Editing a message invalidates everything that followed it.
+          if (truncateAfter !== false) {
+            await db.run(
+              `DELETE FROM messages
+               WHERE chat_id = ?
+                 AND rowid > (SELECT rowid FROM messages WHERE chat_id = ? AND id = ?)`,
+              [chatId, chatId, messageId]
+            )
+          }
+
           return NextResponse.json({ success: true })
         }
 

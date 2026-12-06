@@ -1,4 +1,4 @@
-import { NextRequest } from 'next/server'
+import { connection } from 'next/server'
 import { logger } from '@/lib/logger'
 import { getOllamaBaseUrl } from '@/lib/server-config'
 import type { OllamaListResponse } from '@/lib/models/data/ollama'
@@ -10,7 +10,10 @@ const getOllamaBaseURL = () => {
   )
 }
 
-export async function GET(request: NextRequest) {
+export async function GET() {
+  // Always hit Ollama at request time (never prerender a build-time snapshot).
+  await connection()
+
   try {
     const baseURL = getOllamaBaseURL()
     const response = await fetch(`${baseURL}/api/tags`, {

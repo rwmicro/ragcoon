@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getDb } from "@/lib/db"
-
-export const runtime = "nodejs"
+import { requireLocalRequest } from "@/lib/local-only"
 
 export type SearchHit = {
   chatId: string
@@ -30,6 +29,9 @@ function buildSnippet(content: string, query: string, radius = 80): string {
 }
 
 export async function GET(req: NextRequest) {
+  const denied = requireLocalRequest(req)
+  if (denied) return denied
+
   const { searchParams } = new URL(req.url)
   const query = (searchParams.get("q") ?? "").trim()
   const limitParam = Number(searchParams.get("limit") ?? "20")

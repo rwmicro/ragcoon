@@ -1,9 +1,12 @@
-import { NextResponse } from 'next/server'
+import { connection, NextResponse } from 'next/server'
 import { logger } from '@/lib/logger'
 import { getOllamaBaseUrl } from '@/lib/server-config'
 import type { OllamaListResponse, OllamaModel } from '@/lib/models/data/ollama'
 
 export async function GET() {
+  // Always hit Ollama at request time (never prerender a build-time snapshot).
+  await connection()
+
   try {
     const ollamaUrl = getOllamaBaseUrl()
     

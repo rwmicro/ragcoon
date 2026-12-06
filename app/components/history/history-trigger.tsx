@@ -7,7 +7,6 @@ import { useChatSession } from "@/lib/chat-store/session/provider"
 import { cn } from "@/lib/utils"
 import { ListMagnifyingGlass } from "@phosphor-icons/react"
 import { useRouter } from "next/navigation"
-import { useState } from "react"
 import { CommandHistory } from "./command-history"
 import { DrawerHistory } from "./drawer-history"
 
@@ -22,7 +21,6 @@ type HistoryTriggerProps = {
 }
 
 export function HistoryTrigger({
-  hasSidebar,
   classNameTrigger,
   label,
   hasPopover = true,

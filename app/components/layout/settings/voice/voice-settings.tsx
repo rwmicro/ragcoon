@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useRef } from "react"
+import { useCallback, useState, useEffect, useRef } from "react"
 import { Label } from "@/components/ui/label"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -11,7 +11,6 @@ import { Microphone, SpeakerHigh } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
 import { getVoiceApiUrl } from "@/lib/voice-config"
 import {
-  AVAILABLE_VOICES,
   DEFAULT_LANGUAGES,
   TEST_PHRASES,
   type VoiceLanguage,
@@ -46,6 +45,7 @@ export function VoiceSettings() {
   const currentAudioSourceRef = useRef<AudioBufferSourceNode | null>(null)
 
   // Load settings on mount
+  /* eslint-disable react-hooks/set-state-in-effect -- hydration from a client-only store (localStorage) */
   useEffect(() => {
     // Only run on client side
     if (typeof window === 'undefined') return
@@ -64,6 +64,7 @@ export function VoiceSettings() {
       console.error("Failed to load voice settings", e)
     }
   }, [])
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   // Get audio input devices
   useEffect(() => {
@@ -77,8 +78,8 @@ export function VoiceSettings() {
         const devices = await navigator.mediaDevices.enumerateDevices()
         const audioInputs = devices.filter((device) => device.kind === "audioinput")
         setAudioInputDevices(audioInputs)
-        if (audioInputs.length > 0 && !selectedMicId) {
-          setSelectedMicId(audioInputs[0].deviceId)
+        if (audioInputs.length > 0) {
+          setSelectedMicId((current) => current || audioInputs[0].deviceId)
         }
         // Stop the stream after getting device list
         stream.getTracks().forEach(track => track.stop())
@@ -91,7 +92,7 @@ export function VoiceSettings() {
 
   // Declared before checkConnection, which calls it, so the compiler can
   // follow the call chain.
-  const fetchVoices = async () => {
+  const fetchVoices = useCallback(async () => {
     try {
       const response = await fetch(`${apiUrl}/api/voice/tts/voices`)
       if (response.ok) {
@@ -109,13 +110,13 @@ export function VoiceSettings() {
         })
 
         setAvailableVoices(voicesByLang)
-        setCurrentTtsProvider(data.provider || currentTtsProvider)
+        setCurrentTtsProvider((current) => data.provider || current)
 
         // Update languages list with supported languages from provider
         const supportedLangs = Object.keys(voicesByLang)
         if (supportedLangs.length > 0) {
           // Keep existing language names but update voices
-          const updatedLanguages = languages.map(lang => {
+          setLanguages(prev => prev.map(lang => {
             if (supportedLangs.includes(lang.code) && voicesByLang[lang.code].length > 0) {
               // Keep current voice if it's still available, otherwise use first voice
               const currentVoiceAvailable = voicesByLang[lang.code].includes(lang.ttsVoice || '')
@@ -125,16 +126,15 @@ export function VoiceSettings() {
               }
             }
             return lang
-          })
-          setLanguages(updatedLanguages)
+          }))
         }
       }
     } catch {
       // voices unavailable, keep empty state
     }
-  }
+  }, [apiUrl])
 
-  const checkConnection = async () => {
+  const checkConnection = useCallback(async () => {
     try {
       const response = await fetch(`${apiUrl}/api/voice/health`)
       if (response.ok) {
@@ -153,14 +153,15 @@ export function VoiceSettings() {
     } catch {
       setIsConnected(false)
     }
-  }
+  }, [apiUrl, sttModel, fetchVoices])
 
   // Declared after checkConnection so the compiler can follow the call.
   useEffect(() => {
     // Only run on client side
     if (typeof window === 'undefined') return
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial connection check
     checkConnection()
-  }, [apiUrl])
+  }, [checkConnection])
 
 
   const handleProviderChange = (provider: string) => {
@@ -193,7 +194,7 @@ export function VoiceSettings() {
       try {
         currentAudioSourceRef.current.stop()
         currentAudioSourceRef.current.disconnect()
-      } catch (e) {
+      } catch {
         // Audio might already be stopped
       }
       currentAudioSourceRef.current = null
@@ -202,7 +203,7 @@ export function VoiceSettings() {
     if (currentAudioContextRef.current) {
       try {
         await currentAudioContextRef.current.close()
-      } catch (e) {
+      } catch {
         // Context might already be closed
       }
       currentAudioContextRef.current = null

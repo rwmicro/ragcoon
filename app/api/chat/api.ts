@@ -5,11 +5,9 @@ import type {
   DatabaseClientType,
 } from "@/app/types/api.types"
 import { getAllModels, getModelInfo } from "@/lib/models"
-import { sanitizeUserInput } from "@/lib/sanitize"
 import { validateUserIdentity } from "@/lib/server/api"
 import { getDb } from '@/lib/db'
 import { logger } from '@/lib/logger'
-import { nanoid } from 'nanoid'
 import type { MessageContentPart } from '@/lib/message-content'
 
 /**
@@ -53,7 +51,7 @@ async function saveFinalAssistantMessageToSQLite(
       }
 
       await stmt.run(
-        msg.id || nanoid(),
+        msg.id || crypto.randomUUID(),
         chatId,
         content,
         msg.role,
@@ -73,7 +71,6 @@ async function saveFinalAssistantMessageToSQLite(
 export async function validateAndTrackUsage({
   userId,
   model,
-  isAuthenticated,
 }: ChatApiParams): Promise<DatabaseClientType | null> {
   const dbClient = await validateUserIdentity(userId)
 
@@ -97,23 +94,23 @@ export async function validateAndTrackUsage({
 }
 
 export async function logUserMessage({
-  validation,
-  userId,
   chatId,
+  id,
   content,
   attachments,
   model,
-  isAuthenticated,
   message_group_id,
 }: LogUserMessageParams): Promise<void> {
   const db = await getDb()
+  // `INSERT OR IGNORE` keyed on the client-generated message id: regenerating or
+  // editing re-sends the same user message, which must not be stored twice.
   await db.run(
-    `INSERT INTO messages (id, chat_id, content, role, user_id, model, experimental_attachments, created_at, message_group_id)
+    `INSERT OR IGNORE INTO messages (id, chat_id, content, role, user_id, model, experimental_attachments, created_at, message_group_id)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
-      nanoid(),
+      id,
       chatId,
-      sanitizeUserInput(content),
+      content,
       'user',
       'local-user',
       model || null,
@@ -125,7 +122,6 @@ export async function logUserMessage({
 }
 
 export async function storeAssistantMessage({
-  validation,
   chatId,
   messages,
   message_group_id,

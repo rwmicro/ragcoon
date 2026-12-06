@@ -17,17 +17,8 @@ import {
 } from "@phosphor-icons/react"
 import { toast } from "sonner"
 
-import { getRAGStats, getQueryLogs, RAGStats, RAGQueryLog } from "@/lib/api/rag"
+import { getRAGStats, getQueryLogs, RAGStats } from "@/lib/api/rag"
 import type { Icon } from "@phosphor-icons/react"
-
-interface QueryLog {
-  timestamp: number
-  query: string
-  avgScore: number
-  latency: number
-  strategy: string
-  topK: number
-}
 
 // Extends RAGStats because loadStats spreads the corpus stats into the same
 // object; without that the corpus fields had to be read through `as any`.
@@ -307,6 +298,7 @@ export function StatsDashboard({ className }: StatsDashboardProps) {
   }
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch on mount
     loadStats()
   }, [])
 
