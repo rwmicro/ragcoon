@@ -16,6 +16,7 @@ export function AgenticSettings() {
     settings,
     setEnableWebSearch,
     setMaxSearchResults,
+    setEnableLocalTools,
   } = useAISettings()
 
   return (
@@ -73,6 +74,39 @@ export function AgenticSettings() {
               Number of search results the AI can retrieve (1-10)
             </p>
           </div>
+        )}
+      </div>
+
+      <div className="pt-2 border-t">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2 flex-1">
+            <Label htmlFor="enableLocalTools" className="cursor-pointer">
+              Local tools (Read / Edit / Shell)
+            </Label>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Info className="size-4 text-muted-foreground cursor-help" />
+              </TooltipTrigger>
+              <TooltipContent className="max-w-xs">
+                <p>
+                  Lets the AI read and edit files in the project folder, and run shell
+                  commands. File edits and commands always ask for your approval first.
+                </p>
+              </TooltipContent>
+            </Tooltip>
+          </div>
+          <Switch
+            id="enableLocalTools"
+            checked={settings.enableLocalTools}
+            onCheckedChange={setEnableLocalTools}
+          />
+        </div>
+
+        {settings.enableLocalTools && (
+          <p className="mt-2 text-xs text-muted-foreground">
+            The shell tool can run any command in the project folder. Only enable it
+            if you trust the model you are chatting with.
+          </p>
         )}
       </div>
 

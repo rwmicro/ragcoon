@@ -2,14 +2,20 @@
 
 import { cn } from "@/lib/utils"
 import type { ToolInvocationUIPart } from "@/app/types/message"
+import { Button } from "@/components/ui/button"
 import {
   CaretDown,
   CheckCircle,
   Code,
+  FileText,
   Link,
   Nut,
+  PencilSimple,
+  ShieldCheck,
   Spinner,
+  Terminal,
   Wrench,
+  XCircle,
 } from "@phosphor-icons/react"
 import { AnimatePresence, motion } from "framer-motion"
 import { useMemo, useState } from "react"
@@ -19,6 +25,16 @@ interface ToolInvocationProps {
   toolInvocations: ToolInvocationUIPart[]
   className?: string
   defaultOpen?: boolean
+  /** Called when the user allows/denies a tool marked `user-approval`. */
+  onApproval?: (approvalId: string, approved: boolean) => void
+}
+
+const TOOL_ICONS: Record<string, typeof Wrench> = {
+  read_file: FileText,
+  edit_file: PencilSimple,
+  shell: Terminal,
+  web_search: Code,
+  read_page: FileText,
 }
 
 const TRANSITION = {
@@ -30,6 +46,7 @@ const TRANSITION = {
 export function ToolInvocation({
   toolInvocations,
   defaultOpen = false,
+  onApproval,
 }: ToolInvocationProps) {
   const [isExpanded, setIsExpanded] = useState(defaultOpen)
 
@@ -52,6 +69,10 @@ export function ToolInvocation({
 
   const uniqueToolIds = Object.keys(groupedTools)
   const isSingleTool = uniqueToolIds.length === 1
+  // Never hide a pending approval behind the collapsed "Tools executed" list.
+  const hasPendingApproval = toolInvocationsData.some(
+    (item) => item.toolInvocation.state === "approval-requested"
+  )
 
   if (isSingleTool) {
     return (
@@ -59,6 +80,7 @@ export function ToolInvocation({
         toolInvocations={toolInvocationsData}
         defaultOpen={defaultOpen}
         className="mb-10"
+        onApproval={onApproval}
       />
     )
   }
@@ -90,7 +112,7 @@ export function ToolInvocation({
         </button>
 
         <AnimatePresence initial={false}>
-          {isExpanded && (
+          {(isExpanded || hasPendingApproval) && (
             <motion.div
               initial={{ height: 0, opacity: 0 }}
               animate={{ height: "auto", opacity: 1 }}
@@ -112,6 +134,7 @@ export function ToolInvocation({
                       >
                         <SingleToolView
                           toolInvocations={toolInvocationsForId}
+                          onApproval={onApproval}
                         />
                       </div>
                     )
@@ -130,12 +153,14 @@ type SingleToolViewProps = {
   toolInvocations: ToolInvocationUIPart[]
   defaultOpen?: boolean
   className?: string
+  onApproval?: (approvalId: string, approved: boolean) => void
 }
 
 function SingleToolView({
   toolInvocations,
   defaultOpen = false,
   className,
+  onApproval,
 }: SingleToolViewProps) {
   // Group by toolCallId and pick the most informative state
   const groupedTools = toolInvocations.reduce(
@@ -156,6 +181,9 @@ function SingleToolView({
       const resultTool = group.find(
         (item) => item.toolInvocation.state === "result"
       )
+      const approvalTool = group.find(
+        (item) => item.toolInvocation.state === "approval-requested"
+      )
       const callTool = group.find(
         (item) => item.toolInvocation.state === "call"
       )
@@ -164,7 +192,7 @@ function SingleToolView({
       )
 
       // Return the most informative one
-      return resultTool || callTool || partialCallTool
+      return resultTool || approvalTool || callTool || partialCallTool
     })
     .filter(Boolean) as ToolInvocationUIPart[]
 
@@ -177,6 +205,7 @@ function SingleToolView({
         toolData={toolsToDisplay[0]}
         defaultOpen={defaultOpen}
         className={className}
+        onApproval={onApproval}
       />
     )
   }
@@ -190,6 +219,7 @@ function SingleToolView({
             key={tool.toolInvocation.toolCallId}
             toolData={tool}
             defaultOpen={defaultOpen}
+            onApproval={onApproval}
           />
         ))}
       </div>
@@ -202,18 +232,22 @@ function SingleToolCard({
   toolData,
   defaultOpen = false,
   className,
+  onApproval,
 }: {
   toolData: ToolInvocationUIPart
   defaultOpen?: boolean
   className?: string
+  onApproval?: (approvalId: string, approved: boolean) => void
 }) {
   const [isExpanded, setIsExpanded] = useState(defaultOpen)
   const { toolInvocation } = toolData
-  const { state, toolName, toolCallId, args } = toolInvocation
+  const { state, toolName, toolCallId, args, approval } = toolInvocation
   const isLoading = state === "call"
   const isCompleted = state === "result"
+  const isApprovalRequested = state === "approval-requested"
   const result = isCompleted ? toolInvocation.result : undefined
   const isWebSearch = toolName === "web_search"
+  const ToolIcon = TOOL_ICONS[toolName] ?? Wrench
 
   // Parse the result JSON if available
   const { parsedResult, parseError } = useMemo((): {
@@ -275,6 +309,63 @@ function SingleToolCard({
   // Render generic results based on their structure
   const renderResults = () => {
     if (!parsedResult) return "No result data available"
+
+    if (typeof parsedResult === "object" && parsedResult !== null) {
+      const obj = parsedResult as Record<string, unknown>
+
+      // Native shell tool: show the terminal output instead of raw JSON.
+      if (toolName === "shell") {
+        const stdout = typeof obj.stdout === "string" ? obj.stdout : ""
+        const stderr = typeof obj.stderr === "string" ? obj.stderr : ""
+        return (
+          <div className="space-y-2 font-mono text-xs">
+            <div className="text-muted-foreground flex flex-wrap gap-3">
+              <span>exit {String(obj.exitCode ?? "—")}</span>
+              {typeof obj.durationMs === "number" && (
+                <span>{obj.durationMs} ms</span>
+              )}
+              {obj.timedOut === true && (
+                <span className="text-red-500">timed out</span>
+              )}
+            </div>
+            {stdout && (
+              <pre className="whitespace-pre-wrap break-words">{stdout}</pre>
+            )}
+            {stderr && (
+              <pre className="whitespace-pre-wrap break-words text-red-500">
+                {stderr}
+              </pre>
+            )}
+            {!stdout && !stderr && (
+              <span className="text-muted-foreground">No output</span>
+            )}
+          </div>
+        )
+      }
+
+      // Native read tool: show the numbered lines as plain text.
+      if (toolName === "read_file" && typeof obj.content === "string") {
+        return (
+          <pre className="whitespace-pre-wrap break-words font-mono text-xs">
+            {obj.content}
+          </pre>
+        )
+      }
+
+      // Native edit tool: a one-line summary beats a JSON blob.
+      if (toolName === "edit_file" && obj.ok === true) {
+        return (
+          <div className="text-sm">
+            {obj.created === true ? "Created" : "Updated"}{" "}
+            <span className="font-mono">{String(obj.path)}</span>{" "}
+            <span className="text-muted-foreground">
+              ({String(obj.replacements)} replacement
+              {obj.replacements === 1 ? "" : "s"})
+            </span>
+          </div>
+        )
+      }
+    }
 
     // Handle array of items with url, title, and snippet (like search results)
     if (Array.isArray(parsedResult) && parsedResult.length > 0) {
@@ -412,10 +503,10 @@ function SingleToolCard({
         className="hover:bg-accent flex w-full flex-row items-center rounded-t-md px-3 py-2 transition-colors"
       >
         <div className="flex flex-1 flex-row items-center gap-2 text-left text-base">
-          <Wrench className="text-muted-foreground size-4" />
+          <ToolIcon className="text-muted-foreground size-4" />
           <span className="font-mono text-sm">{toolName}</span>
           <AnimatePresence mode="popLayout" initial={false}>
-            {isLoading ? (
+            {isLoading || isApprovalRequested ? (
               <motion.div
                 initial={{ opacity: 0, scale: 0.9, filter: "blur(2px)" }}
                 animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
@@ -423,9 +514,19 @@ function SingleToolCard({
                 transition={{ duration: 0.15 }}
                 key="loading"
               >
-                <div className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-xs text-blue-700 dark:border-blue-800 dark:bg-blue-950/30 dark:text-blue-400">
-                  <Spinner className="mr-1 h-3 w-3 animate-spin" />
-                  Running
+                <div
+                  className={
+                    isApprovalRequested
+                      ? "inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-xs text-amber-700 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-400"
+                      : "inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-xs text-blue-700 dark:border-blue-800 dark:bg-blue-950/30 dark:text-blue-400"
+                  }
+                >
+                  {isApprovalRequested ? (
+                    <ShieldCheck className="mr-1 h-3 w-3" />
+                  ) : (
+                    <Spinner className="mr-1 h-3 w-3 animate-spin" />
+                  )}
+                  {isApprovalRequested ? "Approval needed" : "Running"}
                 </div>
               </motion.div>
             ) : (
@@ -451,6 +552,55 @@ function SingleToolCard({
           )}
         />
       </button>
+
+      {isApprovalRequested && approval && (
+        <div className="border-t border-amber-200 bg-amber-50/60 px-3 py-2 dark:border-amber-900 dark:bg-amber-950/20">
+          <div className="flex items-start gap-2">
+            <ShieldCheck className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-medium text-amber-800 dark:text-amber-300">
+                Approval required
+              </p>
+              <p className="text-muted-foreground mt-0.5 text-xs">
+                Allow the model to run{" "}
+                <span className="font-mono">{toolName}</span>
+                {typeof args?.command === "string" ? (
+                  <>
+                    :{" "}
+                    <span className="font-mono break-all">{args.command}</span>
+                  </>
+                ) : typeof args?.path === "string" ? (
+                  <>
+                    {" on "}
+                    <span className="font-mono break-all">{args.path}</span>
+                  </>
+                ) : null}
+                ?
+              </p>
+              <div className="mt-2 flex items-center gap-2">
+                <Button
+                  size="sm"
+                  className="h-7 text-xs"
+                  onClick={() => onApproval?.(approval.id, true)}
+                  disabled={!onApproval}
+                >
+                  Allow
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 gap-1 text-xs"
+                  onClick={() => onApproval?.(approval.id, false)}
+                  disabled={!onApproval}
+                >
+                  <XCircle className="size-3.5" />
+                  Deny
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       <AnimatePresence initial={false}>
         {isExpanded && (

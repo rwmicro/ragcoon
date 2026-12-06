@@ -20,6 +20,7 @@ type UIToolPart = {
   input?: unknown
   output?: unknown
   errorText?: string
+  approval?: { id: string; approved?: boolean; reason?: string }
 }
 
 function toToolInvocation(part: UIToolPart): ToolInvocation | null {
@@ -35,6 +36,14 @@ function toToolInvocation(part: UIToolPart): ToolInvocation | null {
       : undefined
 
   switch (part.state) {
+    case "approval-requested":
+      return {
+        state: "approval-requested",
+        toolCallId: part.toolCallId,
+        toolName,
+        args,
+        approval: part.approval ? { id: part.approval.id } : undefined,
+      }
     case "input-streaming":
       return {
         state: "partial-call",

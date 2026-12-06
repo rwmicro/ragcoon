@@ -3,6 +3,7 @@ import { getAllModels } from "@/lib/models"
 import { getMCPTools } from "@/lib/mcp/client"
 import { getRagApiUrl } from "@/lib/server-config"
 import { pageReaderTools, webSearchTools } from "@/lib/tools/web-search"
+import { localTools, TOOL_APPROVAL_SECRET } from "@/lib/tools/local"
 import {
   convertToModelMessages,
   createUIMessageStream,
@@ -37,6 +38,8 @@ type ChatRequest = {
   isAuthenticated: boolean
   systemPrompt: string
   enableSearch: boolean
+  /** Native local tools (read/edit files, shell). Off by default. */
+  enableLocalTools?: boolean
   message_group_id?: string
   /** Attachments of the message being sent, kept out of the SDK message parts. */
   attachments?: Attachment[]
@@ -111,6 +114,7 @@ export async function POST(req: Request) {
       isAuthenticated,
       systemPrompt,
       enableSearch,
+      enableLocalTools,
       message_group_id,
       attachments,
       ragCollectionId,
@@ -432,21 +436,52 @@ When you do use web search:
     // Ollama doesn't require API keys
     const apiKey: string | undefined = undefined
 
+    // Native local tools (file access + shell). The shell/edit tools pause the
+    // stream and ask the UI for an explicit approval before running.
+    const shouldEnableLocalTools = enableLocalTools === true
+
+    if (shouldEnableLocalTools) {
+      effectiveSystemPrompt = `You have local tools scoped to the project folder:
+- read_file: read a file (or list a directory).
+- edit_file: replace an exact string in a file, or create a file with an empty old_string. Read before editing.
+- shell: run a shell command in the project folder.
+
+File edits and shell commands require the user's approval; the UI will show an Allow/Deny card and pause until they answer. Keep commands non-interactive. Never assume a command succeeded: check its exit code and stderr.
+
+${effectiveSystemPrompt}`
+    }
+
     // Build tools object
     const mcpTools = await getMCPTools()
     const tools: ToolSet = {
       ...(shouldEnableWebSearch ? { ...webSearchTools, ...pageReaderTools } : {}),
       ...mcpTools,
+      ...(shouldEnableLocalTools ? localTools : {}),
     }
 
     const hasTools = Object.keys(tools).length > 0
+    // Approvals are signed when a secret is configured, so a replayed approval
+    // cannot be forged by another page on the machine.
+    const toolApprovalOptions = shouldEnableLocalTools
+      ? {
+          toolApproval: {
+            edit_file: "user-approval" as const,
+            shell: "user-approval" as const,
+          },
+          ...(TOOL_APPROVAL_SECRET
+            ? { experimental_toolApprovalSecret: TOOL_APPROVAL_SECRET }
+            : {}),
+        }
+      : {}
     const sdkModel = wrapLanguageModel({
       model: modelConfig.apiSdk(apiKey, { enableSearch: shouldEnableWebSearch }),
       middleware: extractReasoningMiddleware({ tagName: 'think' }),
     })
     // Ignore tool calls whose result never arrived (aborted or failed step):
-    // they would otherwise throw while converting an older turn.
+    // they would otherwise throw while converting an older turn. Passing the
+    // tool set keeps real outputs when the history is replayed on a later turn.
     const modelMessages = await convertToModelMessages(uiMessages, {
+      tools,
       ignoreIncompleteToolCalls: true,
     })
     const result = streamText({
@@ -454,6 +489,7 @@ When you do use web search:
       system: effectiveSystemPrompt,
       messages: modelMessages,
       ...(hasTools ? { tools, stopWhen: stepCountIs(10) } : {}),
+      ...toolApprovalOptions,
       // Apply AI settings
       temperature: aiSettings?.temperature,
       maxOutputTokens: aiSettings?.maxTokens,
@@ -476,10 +512,20 @@ When you do use web search:
         return extractErrorMessage(error)
       },
       onEnd: async ({ responseMessage }) => {
+        const stored = uiMessageToMessage(responseMessage)
+        // Tool-only turns happen when the stream pauses for a user approval.
+        // Persisting them would leave a blank assistant bubble in the history
+        // after a reload (tool parts are not read back from SQLite).
+        const isToolOnlyTurn =
+          !stored.content.trim() &&
+          (stored.parts?.some((part) => part.type === "tool-invocation") ??
+            false)
+        if (isToolOnlyTurn) return
+
         await storeAssistantMessage({
           validation,
           chatId,
-          messages: [uiMessageToMessage(responseMessage)],
+          messages: [stored],
           message_group_id,
           model,
         })

@@ -16,6 +16,7 @@ type ConversationProps = {
   onReload: () => void
   onQuote?: (text: string, messageId: string) => void
   chatId?: string | null
+  onToolApproval?: (approvalId: string, approved: boolean) => void
 }
 
 export const Conversation = memo(function Conversation({
@@ -26,6 +27,7 @@ export const Conversation = memo(function Conversation({
   onReload,
   onQuote,
   chatId,
+  onToolApproval,
 }: ConversationProps) {
   const initialMessageCount = useRef(messages.length)
 
@@ -71,6 +73,7 @@ export const Conversation = memo(function Conversation({
                 status={isLast ? status : "ready"}
                 onQuote={onQuote}
                 chatId={chatId}
+                onToolApproval={onToolApproval}
               >
                 {message.content}
               </Message>

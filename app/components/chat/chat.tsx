@@ -122,6 +122,7 @@ export function Chat() {
     handleReload,
     handleDelete,
     handleEdit,
+    handleToolApproval,
     handleInputChange,
   } = useChatCore({
     initialMessages,
@@ -186,6 +187,7 @@ export function Chat() {
       onReload: handleReload,
       onQuote: handleQuotedSelected,
       chatId,
+      onToolApproval: handleToolApproval,
     }),
     [
       messages,
@@ -195,6 +197,7 @@ export function Chat() {
       handleReload,
       handleQuotedSelected,
       chatId,
+      handleToolApproval,
     ]
   )
 

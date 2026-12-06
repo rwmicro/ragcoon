@@ -18,6 +18,7 @@ type MessageProps = {
   className?: string
   onQuote?: (text: string, messageId: string) => void
   chatId?: string | null
+  onToolApproval?: (approvalId: string, approved: boolean) => void
 }
 
 export const Message = memo(function Message({
@@ -35,6 +36,7 @@ export const Message = memo(function Message({
   className,
   onQuote,
   chatId,
+  onToolApproval,
 }: MessageProps) {
   const [copied, setCopied] = useState(false)
   const timeoutRef = useRef<NodeJS.Timeout | null>(null)
@@ -91,6 +93,7 @@ export const Message = memo(function Message({
         onQuote={onQuote}
         attachments={attachments}
         chatId={chatId || undefined}
+        onToolApproval={onToolApproval}
       >
         {children}
       </MessageAssistant>

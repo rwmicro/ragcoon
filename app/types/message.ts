@@ -16,7 +16,19 @@ import type { Attachment } from "@/lib/file-handling"
 
 export type ChatRole = "user" | "assistant" | "system"
 
-export type ToolInvocationState = "partial-call" | "call" | "result"
+export type ToolInvocationState =
+  | "partial-call"
+  | "call"
+  | "approval-requested"
+  | "result"
+
+export type ToolApproval = {
+  /** Id to pass to `addToolApprovalResponse`. */
+  id: string
+  /** Present once the user answered. */
+  approved?: boolean
+  reason?: string
+}
 
 export type ToolInvocation = {
   state: ToolInvocationState
@@ -25,6 +37,7 @@ export type ToolInvocation = {
   toolName: string
   args?: Record<string, unknown>
   result?: unknown
+  approval?: ToolApproval
 }
 
 export type TextPart = {

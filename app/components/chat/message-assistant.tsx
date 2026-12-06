@@ -52,6 +52,7 @@ type MessageAssistantProps = {
   onQuote?: (text: string, messageId: string) => void
   attachments?: Attachment[]
   chatId?: string
+  onToolApproval?: (approvalId: string, approved: boolean) => void
 }
 
 export function MessageAssistant({
@@ -67,6 +68,7 @@ export function MessageAssistant({
   onQuote,
   attachments,
   chatId,
+  onToolApproval,
 }: MessageAssistantProps) {
   const { preferences } = useUserPreferences()
   const { speak, stop, isPlaying } = useTTS()
@@ -82,6 +84,15 @@ export function MessageAssistant({
           part.type === "tool-invocation"
       ),
     [parts]
+  )
+  // A pending approval must always be visible, even when the user chose to
+  // hide tool cards: otherwise the stream would wait for an answer forever.
+  const hasPendingApproval = useMemo(
+    () =>
+      toolInvocationParts?.some(
+        (part) => part.toolInvocation.state === "approval-requested"
+      ) ?? false,
+    [toolInvocationParts]
   )
   const reasoningParts = useMemo(
     () =>
@@ -269,8 +280,11 @@ export function MessageAssistant({
 
         {toolInvocationParts &&
           toolInvocationParts.length > 0 &&
-          preferences.showToolInvocations && (
-            <ToolInvocation toolInvocations={toolInvocationParts} />
+          (preferences.showToolInvocations || hasPendingApproval) && (
+            <ToolInvocation
+              toolInvocations={toolInvocationParts}
+              onApproval={onToolApproval}
+            />
           )}
 
         {searchImageResults.length > 0 && (

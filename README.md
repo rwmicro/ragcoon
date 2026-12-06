@@ -100,3 +100,16 @@ Each server is defined by a command and optional arguments, e.g.:
 | brave-search | `npx` | `-y @modelcontextprotocol/server-brave-search` |
 
 Servers can be enabled/disabled per-toggle without removing them. The tool cache refreshes automatically after any configuration change.
+
+## Native local tools
+
+Ragcoon also ships three built-in tools, independent of MCP, enabled with **Settings → General → Local tools (Read / Edit / Shell)**:
+
+| Tool | What it does | Approval |
+|---|---|---|
+| `read_file` | Read a text file (or list a directory) in the project folder | None |
+| `edit_file` | Replace an exact string in a file, or create a file | Required |
+| `shell` | Run a shell command in the project folder | Required |
+
+Paths are confined to the app's working directory; set `RAGCOON_TOOLS_ROOT` to use another folder. File edits and shell commands pause the stream and show an Allow/Deny card — the command only runs after you approve it. Because the shell tool is equivalent to handing the model a terminal in the project, keep the toggle off for models you do not trust.
+

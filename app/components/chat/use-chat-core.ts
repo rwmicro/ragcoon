@@ -14,7 +14,11 @@ import {
   updateMessageContent,
 } from "@/lib/chat-store/messages/api"
 import { useChat } from "@ai-sdk/react"
-import { DefaultChatTransport, type UIMessage } from "ai"
+import {
+  DefaultChatTransport,
+  lastAssistantMessageIsCompleteWithApprovalResponses,
+  type UIMessage,
+} from "ai"
 import { useSearchParams } from "next/navigation"
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { useRAG } from "@/hooks/useRAG"
@@ -184,6 +188,7 @@ export function useChatCore({
     stop: chatStop,
     setMessages: setUiMessages,
     sendMessage,
+    addToolApprovalResponse,
   } = useChat({
     id: stableUseChatId,
     messages: initialUiMessages,
@@ -191,6 +196,10 @@ export function useChatCore({
     transport,
     onFinish: handleFinish,
     onError: handleError,
+    // A tool call marked `user-approval` pauses the stream; once the user
+    // answers in the tool card, resume the request automatically.
+    sendAutomaticallyWhen:
+      lastAssistantMessageIsCompleteWithApprovalResponses,
   })
 
   // The rest of the app works with the flatter `Message` shape.
@@ -417,6 +426,7 @@ export function useChatCore({
           isAuthenticated,
           systemPrompt: systemPrompt || SYSTEM_PROMPT_DEFAULT,
           enableSearch,
+          enableLocalTools: aiSettings.enableLocalTools,
           ...(attachments && attachments.length > 0 ? { attachments } : {}),
           // A selected collection routes the request through the server's RAG
           // branch even when the model itself is not a `rag:` model. This is
@@ -515,6 +525,7 @@ export function useChatCore({
         isAuthenticated,
         systemPrompt: systemPrompt || SYSTEM_PROMPT_DEFAULT,
         enableSearch,
+        enableLocalTools: aiSettings.enableLocalTools,
         ...(activeCollectionId ? { ragCollectionId: activeCollectionId } : {}),
         ...(activeCollectionId ? { ragSettings } : {}),
         aiSettings: {
@@ -689,6 +700,25 @@ export function useChatCore({
   )
 
 
+  // Approve or deny a pending tool call from the tool card. The SDK resumes
+  // the request by itself (`sendAutomaticallyWhen` above); it only needs the
+  // same request body so the route knows which chat/model to use.
+  const handleToolApproval = useCallback(
+    async (approvalId: string, approved: boolean) => {
+      const options = await buildRegenerateOptions()
+      try {
+        await addToolApprovalResponse({
+          id: approvalId,
+          approved,
+          ...(options ? { options } : {}),
+        })
+      } catch (error) {
+        handleError(error as Error)
+      }
+    },
+    [addToolApprovalResponse, buildRegenerateOptions, handleError]
+  )
+
   // Handle input change
   const { setDraftValue } = useChatDraft(chatId)
   const handleInputChange = useCallback(
@@ -747,6 +777,7 @@ export function useChatCore({
     handleReload,
     handleDelete,
     handleEdit,
+    handleToolApproval,
     handleInputChange,
   }
 }

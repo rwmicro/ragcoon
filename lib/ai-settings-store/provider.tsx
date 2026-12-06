@@ -20,6 +20,8 @@ export type AISettings = {
   // Agentic capabilities
   enableWebSearch: boolean
   maxSearchResults: number
+  /** Native local tools (read/edit files, run shell commands). */
+  enableLocalTools: boolean
 
   // Default model
   defaultModel: string | null
@@ -71,6 +73,7 @@ type AISettingsContextType = {
   setPresencePenalty: (penalty: number) => void
   setEnableWebSearch: (enabled: boolean) => void
   setMaxSearchResults: (max: number) => void
+  setEnableLocalTools: (enabled: boolean) => void
   setDefaultModel: (model: string | null) => void
   setAutoSendVoice: (enabled: boolean) => void
   setMessageRetention: (count: number) => void
@@ -114,6 +117,7 @@ const defaultSettings: AISettings = {
   presencePenalty: 0.0,
   enableWebSearch: false,
   maxSearchResults: 5,
+  enableLocalTools: false,
   defaultModel: null,
   autoSendVoice: false,
   messageRetention: 50,
@@ -221,6 +225,10 @@ export function AISettingsProvider({
 
   const setMaxSearchResults = (maxSearchResults: number) => {
     setSettings((prev) => ({ ...prev, maxSearchResults: clamp(Math.floor(maxSearchResults), 1, 20) }))
+  }
+
+  const setEnableLocalTools = (enableLocalTools: boolean) => {
+    setSettings((prev) => ({ ...prev, enableLocalTools }))
   }
 
   const setDefaultModel = (defaultModel: string | null) => {
@@ -339,6 +347,7 @@ export function AISettingsProvider({
         setPresencePenalty,
         setEnableWebSearch,
         setMaxSearchResults,
+        setEnableLocalTools,
         setDefaultModel,
         setAutoSendVoice,
         setMessageRetention,
